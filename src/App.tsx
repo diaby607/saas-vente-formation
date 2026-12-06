@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
 import { useAppStore } from './store/useAppStore';
 import { ErrorBoundary } from './components/layout/ErrorBoundary';
@@ -22,6 +22,7 @@ import { VerifyCertificatePage } from './pages/VerifyCertificatePage';
 function AppRoutes() {
   const init = useAppStore((s) => s.init);
   const { pathname } = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     const cleanup = init();
@@ -32,11 +33,28 @@ function AppRoutes() {
     window.scrollTo(0, 0);
   }, [pathname]);
 
+  useEffect(() => {
+    const handleShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        navigate('/admin');
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [navigate]);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
       <Navbar />
       <ToastContainer />
-      <main className="flex-1 pb-14 sm:pb-10">
+      <main
+        className={`flex-1 ${
+          pathname.startsWith('/admin') || pathname.startsWith('/connexion')
+            ? 'pb-3'
+            : 'pb-14 sm:pb-10'
+        }`}
+      >
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/catalogue" element={<CatalogPage />} />

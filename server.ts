@@ -278,6 +278,13 @@ function isNonEmptyId(id: string): boolean {
   return id.length >= 1 && id.length <= 128 && /^[a-zA-Z0-9_-]+$/.test(id);
 }
 
+function isValidPhone(phone: string): boolean {
+  if (!phone || phone.length > 30) return false;
+  if (!/^[+]?[0-9\s().-]+$/.test(phone)) return false;
+  const digits = phone.replace(/\D/g, '');
+  return digits.length >= 8 && digits.length <= 15;
+}
+
 function checkLoginRateLimit(ip: string): boolean {
   const now = Date.now();
   const entry = loginAttempts.get(ip);
@@ -445,8 +452,12 @@ async function startServer(): Promise<void> {
     const courseId = clampStr(enrInput.courseId, 128);
     const courseTitle = clampStr(enrInput.courseTitle, 140);
 
-    if (firstName.length < 2 || lastName.length < 2 || address.length < 5 || phone.length < 6) {
+    if (firstName.length < 2 || lastName.length < 2 || address.length < 5) {
       res.status(400).json({ error: 'Champs obligatoires invalides.' });
+      return;
+    }
+    if (!isValidPhone(phone)) {
+      res.status(400).json({ error: 'Un numéro de téléphone valide (au moins 8 chiffres) est obligatoire.' });
       return;
     }
 
@@ -530,7 +541,6 @@ async function startServer(): Promise<void> {
 
     if (
       fullName.length < 2 ||
-      phone.length < 6 ||
       specialty.length < 2 ||
       teachingTracks.length < 2 ||
       cityZone.length < 2 ||
@@ -538,6 +548,10 @@ async function startServer(): Promise<void> {
       availability.length < 2
     ) {
       res.status(400).json({ error: 'Veuillez renseigner tous les champs obligatoires.' });
+      return;
+    }
+    if (!isValidPhone(phone)) {
+      res.status(400).json({ error: 'Un numéro de téléphone valide (au moins 8 chiffres) est obligatoire.' });
       return;
     }
 
@@ -590,15 +604,17 @@ async function startServer(): Promise<void> {
     }
     const current = state.registeredUsers[idx];
     const body = req.body as Partial<AppUser>;
+    if (body.role !== undefined && body.role !== current.role) {
+      res.status(403).json({ error: 'Le rôle d’une personne inscrite ne peut plus être modifié.' });
+      return;
+    }
     const nextUser: AppUser = {
       ...current,
       ...(body.displayName !== undefined ? { displayName: clampStr(body.displayName, 120) } : {}),
       ...(body.email !== undefined ? { email: clampStr(body.email, 200) } : {}),
       ...(body.phone !== undefined ? { phone: clampStr(body.phone, 30) } : {}),
       ...(body.address !== undefined ? { address: clampStr(body.address, 250) } : {}),
-      ...(body.role === 'parent' || body.role === 'formateur' || body.role === 'admin'
-        ? { role: body.role }
-        : {}),
+      role: current.role,
       updatedAt: new Date().toISOString(),
     };
     state.registeredUsers[idx] = nextUser;
@@ -661,6 +677,11 @@ async function startServer(): Promise<void> {
     const enrInput = req.body?.enrollment as Enrollment | undefined;
     if (!childInput || !enrInput) {
       res.status(400).json({ error: 'Données incomplètes.' });
+      return;
+    }
+    const adminPhone = clampStr(enrInput.phone, 30);
+    if (!isValidPhone(adminPhone)) {
+      res.status(400).json({ error: 'Un numéro de téléphone valide (au moins 8 chiffres) est obligatoire.' });
       return;
     }
     const nowIso = new Date().toISOString();
@@ -977,6 +998,10 @@ async function startServer(): Promise<void> {
     const body = req.body as Trainer;
     if (!id || !body?.fullName) {
       res.status(400).json({ error: 'Données de formateur invalides.' });
+      return;
+    }
+    if (!isValidPhone(clampStr(body.phone, 30))) {
+      res.status(400).json({ error: 'Un numéro de téléphone valide (au moins 8 chiffres) est obligatoire.' });
       return;
     }
     const state = loadPlatformState();

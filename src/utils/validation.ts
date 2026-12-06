@@ -1,4 +1,14 @@
 import { z } from 'zod';
+import { isValidPhoneNumber } from './businessRules';
+
+const requiredPhoneSchema = z
+  .string()
+  .trim()
+  .min(1, 'Le numéro de téléphone est obligatoire.')
+  .max(30, 'Numéro de téléphone trop long.')
+  .refine(isValidPhoneNumber, {
+    message: 'Numéro de téléphone obligatoire et valide (au moins 8 chiffres, ex : +223 70 00 00 00).',
+  });
 
 export const loginSchema = z.object({
   email: z.string().trim().email('Veuillez saisir une adresse email valide.').max(200),
@@ -27,11 +37,7 @@ export const registerSchema = loginSchema.extend({
     .trim()
     .min(2, 'Veuillez saisir votre nom complet (min. 2 caractères).')
     .max(120),
-  phone: z
-    .string()
-    .trim()
-    .min(6, 'Numéro de téléphone invalide.')
-    .max(30),
+  phone: requiredPhoneSchema,
 });
 
 export const childStepSchema = z.object({
@@ -67,11 +73,7 @@ export const logisticsStepSchema = z.object({
     .trim()
     .min(3, 'Indiquez vos jours et disponibilités préférés.')
     .max(200),
-  phone: z
-    .string()
-    .trim()
-    .min(6, 'Numéro de téléphone ou WhatsApp invalide.')
-    .max(30),
+  phone: requiredPhoneSchema,
   email: z
     .string()
     .trim()
@@ -99,7 +101,7 @@ export const courseFormSchema = z.object({
 export const trainerFormSchema = z.object({
   fullName: z.string().trim().min(2, 'Nom complet requis').max(120),
   email: z.string().trim().email('Email invalide').max(200),
-  phone: z.string().trim().min(6, 'Téléphone invalide').max(30),
+  phone: requiredPhoneSchema,
   specialty: z.string().trim().min(2, 'Spécialité requise').max(120),
   cityZone: z.string().trim().min(2, 'Zone d’intervention requise').max(120),
   userId: z.string().trim().max(128).optional(),
@@ -111,11 +113,7 @@ export const teacherApplicationSchema = z.object({
     .trim()
     .min(2, 'Veuillez saisir votre nom complet (min. 2 caractères).')
     .max(120),
-  phone: z
-    .string()
-    .trim()
-    .min(6, 'Numéro de téléphone ou WhatsApp invalide.')
-    .max(30),
+  phone: requiredPhoneSchema,
   email: z
     .string()
     .trim()

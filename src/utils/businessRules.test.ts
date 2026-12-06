@@ -241,7 +241,7 @@ test('computeTrainerMetrics summarizes unique students, active trainings, sessio
   assert.equal(empty.averageProgress, 0);
 });
 
-import { deriveShortDescription, inferCourseAgeBounds } from './businessRules';
+import { buildPhoneLinks, deriveShortDescription, inferCourseAgeBounds, isValidPhoneNumber } from './businessRules';
 
 test('deriveShortDescription normalizes whitespace and truncates cleanly at word boundary', () => {
   assert.equal(deriveShortDescription('  Cours   pratique de mathématiques  ', 280), 'Cours pratique de mathématiques');
@@ -264,4 +264,21 @@ test('inferCourseAgeBounds infers valid Firestore age bounds from category and l
     minAge: 10,
     maxAge: 20,
   });
+});
+
+test('isValidPhoneNumber enforces valid phone format and at least 8 digits', () => {
+  assert.equal(isValidPhoneNumber('+223 70 12 34 56'), true);
+  assert.equal(isValidPhoneNumber('0709112233'), true);
+  assert.equal(isValidPhoneNumber('12345'), false);
+  assert.equal(isValidPhoneNumber('abcdef'), false);
+  assert.equal(isValidPhoneNumber(''), false);
+});
+
+test('buildPhoneLinks produces tel, sms, and WhatsApp links cleanly', () => {
+  const links = buildPhoneLinks('+223 70 12 34 56', 'Bonjour');
+  assert.ok(links);
+  assert.equal(links.telHref, 'tel:+22370123456');
+  assert.equal(links.smsHref, 'sms:+22370123456?body=Bonjour');
+  assert.equal(links.whatsappHref, 'https://wa.me/22370123456?text=Bonjour');
+  assert.equal(buildPhoneLinks('123'), null);
 });

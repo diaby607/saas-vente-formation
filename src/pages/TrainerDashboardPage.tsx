@@ -16,6 +16,7 @@ import {
 import { useAppStore } from '../store/useAppStore';
 import { EnrollmentStatusLabel } from '../components/ui/StatusLabel';
 import { computeTrainerMetrics } from '../utils/businessRules';
+import { ContactActions } from '../components/ui/ContactActions';
 import {
   EASE_PRO,
   MotionCardItem,
@@ -305,7 +306,7 @@ export function TrainerDashboardPage() {
                     <p className="text-xs text-slate-500 mt-0.5 truncate">
                       Parent : {enr.parentName} ({enr.parentEmail})
                     </p>
-                    <div className="mt-2.5 grid grid-cols-1 sm:flex sm:flex-wrap gap-y-1.5 gap-x-4 text-xs sm:text-sm text-slate-700">
+                    <div className="mt-2.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-y-1.5 gap-x-4 text-xs sm:text-sm text-slate-700">
                       <span className="inline-flex items-center gap-1.5 min-w-0">
                         <MapPin className="w-4 h-4 text-[#F97316] shrink-0" aria-hidden="true" />
                         <span className="truncate">{enr.address}</span>
@@ -314,13 +315,21 @@ export function TrainerDashboardPage() {
                         <Calendar className="w-4 h-4 text-[#1E3A8A] shrink-0" aria-hidden="true" />
                         <span>{enr.preferredSchedule}</span>
                       </span>
-                      <a
-                        href={`tel:${enr.phone.replace(/\s+/g, '')}`}
-                        className="inline-flex items-center gap-1.5 font-medium text-emerald-700 hover:underline w-fit"
-                      >
-                        <Phone className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>{enr.phone}</span>
-                      </a>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={`tel:${enr.phone.replace(/[^+\d]/g, '')}`}
+                          className="inline-flex items-center gap-1.5 font-medium text-emerald-700 hover:underline w-fit"
+                        >
+                          <Phone className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>{enr.phone}</span>
+                        </a>
+                        <ContactActions
+                          phone={enr.phone}
+                          contactName={enr.parentName}
+                          defaultMessage={`Bonjour ${enr.parentName}, je suis votre formateur pour ${enr.childName} (${enr.courseTitle}).`}
+                          size="xs"
+                        />
+                      </div>
                     </div>
                   </div>
 

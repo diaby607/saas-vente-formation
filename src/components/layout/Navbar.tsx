@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { GraduationCap, Menu, X } from 'lucide-react';
+import { GraduationCap, Menu, Shield, X } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { PWAInstallButton } from './PWAInstallButton';
 import { EASE_PRO, SPRING_TAB } from '../ui/MotionPrimitives';
@@ -9,8 +9,27 @@ import { EASE_PRO, SPRING_TAB } from '../ui/MotionPrimitives';
 export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
   const user = useAppStore((s) => s.user);
   const settings = useAppStore((s) => s.settings);
+  const brandClicksRef = useRef(0);
+  const lastBrandClickRef = useRef(0);
+
+  const handleBrandClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    const now = Date.now();
+    if (now - lastBrandClickRef.current > 2000) {
+      brandClicksRef.current = 1;
+    } else {
+      brandClicksRef.current += 1;
+    }
+    lastBrandClickRef.current = now;
+    if (brandClicksRef.current >= 5) {
+      e.preventDefault();
+      brandClicksRef.current = 0;
+      setMobileOpen(false);
+      navigate('/admin');
+    }
+  };
 
   // Strictly 2 navigation tabs for users: Accueil & Formations
   const navLinks = [
@@ -29,6 +48,7 @@ export function Navbar() {
         {/* Brand wordmark & optional logo */}
         <Link
           to="/"
+          onClick={handleBrandClick}
           className="inline-flex items-center gap-2 font-display text-lg sm:text-xl font-bold tracking-tight text-[#1E3A8A] min-w-0 truncate focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A8A]"
         >
           {settings.logoUrl && (
@@ -84,9 +104,14 @@ export function Navbar() {
           {user?.role === 'admin' && (
             <Link
               to="/admin"
-              className="hidden sm:inline-flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3.5 py-2 text-xs font-semibold text-[#1E3A8A] whitespace-nowrap shrink-0 min-h-[40px]"
+              className={`hidden sm:inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px] ${
+                location.pathname.startsWith('/admin')
+                  ? 'border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]'
+                  : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-[#1E3A8A]'
+              }`}
             >
-              Admin
+              <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Espace Admin</span>
             </Link>
           )}
           {user?.role === 'formateur' && (
@@ -161,9 +186,14 @@ export function Navbar() {
               <Link
                 to="/admin"
                 onClick={() => setMobileOpen(false)}
-                className="flex items-center px-3 py-3 rounded-xl text-base font-medium text-[#1E3A8A] bg-slate-50 min-h-[44px]"
+                className={`flex items-center gap-2 px-3 py-3 rounded-xl text-base font-medium min-h-[44px] ${
+                  location.pathname.startsWith('/admin')
+                    ? 'bg-blue-50 text-[#1E3A8A]'
+                    : 'text-[#1E3A8A] bg-slate-50 hover:bg-slate-100'
+                }`}
               >
-                Administration
+                <Shield className="w-4 h-4" aria-hidden="true" />
+                <span>Espace Admin</span>
               </Link>
             )}
             {user?.role === 'formateur' && (
@@ -189,7 +219,7 @@ export function Navbar() {
               onClick={() => setMobileOpen(false)}
               className="btn-pro mt-1 flex items-center justify-center rounded-xl bg-[#F97316] px-4 py-3 text-base font-semibold text-white min-h-[44px]"
             >
-              S’inscrire (sans payer)
+              S’inscrire
             </Link>
             <div className="pt-1">
               <PWAInstallButton variant="subtle" />

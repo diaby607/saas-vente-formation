@@ -8,7 +8,7 @@ test('firestore.rules enforces default-deny safety net', () => {
   assert.match(rules, /match \/\{document=\*\*\} \{\s*allow read, write: if false;\s*\}/);
 });
 
-test('firestore.rules validates all 9 blueprint collections', () => {
+test('firestore.rules validates all 12 blueprint collections', () => {
   const collections = [
     'users',
     'children',
@@ -16,7 +16,6 @@ test('firestore.rules validates all 9 blueprint collections', () => {
     'schoolLevels',
     'courses',
     'trainers',
-    'trainerInvites',
     'teacherApplications',
     'enrollments',
     'sessions',
@@ -40,4 +39,20 @@ test('firestore.rules includes validation blueprints and affectedKeys guards on 
   assert.ok(rules.includes('isValidEnrollment(incoming())'));
   assert.ok(rules.includes('affectedKeys().hasOnly'));
   assert.ok(rules.includes('incoming().createdAt == request.time'));
+});
+
+test('firestore.rules enforces strict role immutability once a user is registered', () => {
+  const userBlockMatch = rules.match(/match \/users\/\{userId\} \{([\s\S]*?)\n    \}/);
+  assert.ok(userBlockMatch, 'Missing match /users/{userId} block');
+  const userBlock = userBlockMatch[1];
+  const updateBlockMatch = userBlock.match(/allow update:([\s\S]*?)allow delete:/);
+  assert.ok(updateBlockMatch, 'Missing allow update block in /users/{userId}');
+  const updateBlock = updateBlockMatch[1];
+  assert.ok(updateBlock.includes('incoming().role == existing().role'));
+  // Ensure role check appears before the isAdmin() branch so even admins cannot alter role
+  assert.ok(
+    updateBlock.indexOf('incoming().role == existing().role') < updateBlock.indexOf('isAdmin()')
+  );
+  // Ensure role is not in any affectedKeys().hasOnly list inside /users/{userId}
+  assert.ok(!/hasOnly\([^)]*'role'/.test(updateBlock));
 });

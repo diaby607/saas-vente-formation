@@ -97,12 +97,14 @@ export function MotionModal({
   onClose,
   labelledBy,
   maxWidthClass = 'max-w-lg',
+  compact = false,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   labelledBy: string;
   maxWidthClass?: string;
+  compact?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -119,14 +121,20 @@ export function MotionModal({
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4"
+          className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] ${
+            compact ? 'p-2 sm:p-3' : 'p-4'
+          }`}
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.94, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: 0.24, ease: EASE_PRO }}
-            className={`w-full ${maxWidthClass} rounded-3xl bg-white p-5 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto`}
+            className={`w-full ${maxWidthClass} bg-white shadow-2xl overflow-y-auto ${
+              compact
+                ? 'rounded-2xl p-3.5 sm:p-4 max-h-[94vh]'
+                : 'rounded-3xl p-5 sm:p-6 max-h-[90vh]'
+            }`}
           >
             {children}
           </motion.div>

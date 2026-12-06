@@ -43,7 +43,6 @@ import {
   updateTeacherApplicationDoc,
   updateTeacherApplicationStatusDoc,
   updateUserDoc,
-  updateUserRoleDoc,
   upsertUserProfile,
 } from '../services/firestoreApi';
 import {
@@ -79,7 +78,12 @@ import type {
   TrainingSession,
   UserRole,
 } from '../types/domain';
-import { calculateProgressPercent, generateCertificateNumber, getStatusLabel } from '../utils/businessRules';
+import {
+  calculateProgressPercent,
+  generateCertificateNumber,
+  getStatusLabel,
+  isValidPhoneNumber,
+} from '../utils/businessRules';
 import {
   enqueueOfflineEnrollment,
   enqueueOfflineTeacherApplication,
@@ -319,7 +323,7 @@ interface AppStore {
   adminUpdateUserRole: (uid: string, role: UserRole) => Promise<boolean>;
   adminUpdateUser: (
     uid: string,
-    updates: Partial<Pick<AppUser, 'displayName' | 'email' | 'phone' | 'address' | 'role'>>
+    updates: Partial<Pick<AppUser, 'displayName' | 'email' | 'phone' | 'address'>>
   ) => Promise<boolean>;
   adminDeleteUser: (uid: string) => Promise<boolean>;
   adminUpdateChild: (
@@ -878,6 +882,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   createEnrollmentFlow: async (input) => {
     const state = get();
+    if (!isValidPhoneNumber(input.phone)) {
+      state.addToast(
+        'error',
+        'Un numéro de téléphone valide (au moins 8 chiffres) est obligatoire pour s’inscrire.'
+      );
+      return null;
+    }
     const nowIso = new Date().toISOString();
     const fullName = `${input.firstName.trim()} ${input.lastName.trim()}`.trim();
     const authUid = !state.isDemoMode ? auth.currentUser?.uid : state.user?.uid;
@@ -1054,6 +1065,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   submitTeacherApplication: async (input) => {
     const state = get();
+    if (!isValidPhoneNumber(input.phone)) {
+      state.addToast(
+        'error',
+        'Un numéro de téléphone valide (au moins 8 chiffres) est obligatoire pour candidater.'
+      );
+      return null;
+    }
     const nowIso = new Date().toISOString();
     const newApp: TeacherApplication = {
       id: `tapp_${Date.now()}`,
@@ -1904,82 +1922,25 @@ export const useAppStore = create<AppStore>((set, get) => ({
     return true;
   },
 
-  adminUpdateUserRole: async (uid, role) => {
-    const state = get();
-    const targetUser = state.registeredUsers.find((u) => u.uid === uid);
-
-    if (state.adminToken) {
-      try {
-        const res = await apiFetch<{ ok: boolean; user: AppUser }>(
-          `/api/admin/users/${encodeURIComponent(uid)}`,
-          { method: 'PUT', body: JSON.stringify({ role }) },
-          state.adminToken
-        );
-        set((s) => ({
-          registeredUsers: s.registeredUsers.map((u) => (u.uid === uid ? res.user : u)),
-        }));
-      } catch (error) {
-        get().addToast('error', formatActionError(error, 'Impossible de modifier le rôle utilisateur.'));
-        return false;
-      }
-    } else if (!state.isDemoMode) {
-      try {
-        await updateUserRoleDoc(uid, role);
-        if (role === 'formateur' && targetUser) {
-          const matchedTrainer = state.trainers.find(
-            (t) =>
-              t.userId === uid ||
-              (targetUser.email && t.email.toLowerCase() === targetUser.email.toLowerCase())
-          );
-          if (matchedTrainer) {
-            if (matchedTrainer.userId !== uid) {
-              await saveTrainerDoc({ ...matchedTrainer, userId: uid });
-            }
-            const linkedEnrollments = state.enrollments.filter(
-              (e) => e.trainerId === matchedTrainer.id && e.trainerUserId !== uid
-            );
-            for (const enr of linkedEnrollments) {
-              await updateEnrollmentDoc(enr.id, { trainerUserId: uid });
-            }
-          } else {
-            await saveTrainerDoc({
-              id: `trainer_${uid.slice(0, 12)}`,
-              userId: uid,
-              fullName: targetUser.displayName || 'Formateur',
-              email: targetUser.email,
-              phone: targetUser.phone && targetUser.phone.length >= 6 ? targetUser.phone : '+225 00 00 00 00',
-              specialty: 'Formateur à domicile',
-              cityZone: targetUser.address && targetUser.address.length >= 2 ? targetUser.address : 'À préciser',
-              active: true,
-              createdAt: new Date().toISOString(),
-            });
-          }
-        }
-      } catch (error) {
-        get().addToast('error', formatActionError(error, 'Impossible de modifier le rôle utilisateur.'));
-        return false;
-      }
-    } else {
-      const nowIso = new Date().toISOString();
-      const nextUsers = state.registeredUsers.map((u) =>
-        u.uid === uid ? { ...u, role, updatedAt: nowIso } : u
-      );
-      const nextState: SandboxState = { ...loadSandboxState(), registeredUsers: nextUsers };
-      saveSandboxState(nextState);
-      set({ registeredUsers: nextUsers });
-    }
-    get().addToast('success', 'Rôle utilisateur mis à jour.');
-    return true;
+  adminUpdateUserRole: async (_uid, _role) => {
+    get().addToast('error', 'Le rôle d’une personne inscrite ne peut plus être modifié.');
+    return false;
   },
 
   adminUpdateUser: async (uid, updates) => {
     const state = get();
     const nowIso = new Date().toISOString();
+    const safeUpdates: Partial<Pick<AppUser, 'displayName' | 'email' | 'phone' | 'address'>> = {
+      ...(updates.displayName !== undefined ? { displayName: updates.displayName } : {}),
+      ...(updates.email !== undefined ? { email: updates.email } : {}),
+      ...(updates.phone !== undefined ? { phone: updates.phone } : {}),
+      ...(updates.address !== undefined ? { address: updates.address } : {}),
+    };
     if (state.adminToken) {
       try {
         const res = await apiFetch<{ ok: boolean; user: AppUser }>(
           `/api/admin/users/${encodeURIComponent(uid)}`,
-          { method: 'PUT', body: JSON.stringify(updates) },
+          { method: 'PUT', body: JSON.stringify(safeUpdates) },
           state.adminToken
         );
         set((s) => ({
@@ -1991,14 +1952,14 @@ export const useAppStore = create<AppStore>((set, get) => ({
       }
     } else if (!state.isDemoMode) {
       try {
-        await updateUserDoc(uid, updates);
+        await updateUserDoc(uid, safeUpdates);
       } catch (error) {
         get().addToast('error', formatActionError(error, 'Impossible de modifier cet utilisateur.'));
         return false;
       }
     } else {
       const nextUsers = state.registeredUsers.map((u) =>
-        u.uid === uid ? { ...u, ...updates, updatedAt: nowIso } : u
+        u.uid === uid ? { ...u, ...safeUpdates, role: u.role, updatedAt: nowIso } : u
       );
       saveSandboxState({ ...loadSandboxState(), registeredUsers: nextUsers });
       set({ registeredUsers: nextUsers });
@@ -2232,9 +2193,6 @@ export const useAppStore = create<AppStore>((set, get) => ({
       try {
         await updateTeacherApplicationStatusDoc(appId, 'acceptee');
         await saveTrainerDoc(newTrainer);
-        if (matchedUser && matchedUser.role === 'parent') {
-          await updateUserRoleDoc(matchedUser.uid, 'formateur');
-        }
       } catch (error) {
         get().addToast('error', formatActionError(error, 'Impossible d’accepter cette candidature.'));
         return false;

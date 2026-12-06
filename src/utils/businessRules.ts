@@ -88,7 +88,7 @@ export function filterAndSortEnrollments(
       return false;
     }
     if (query) {
-      const hay = `${item.parentName} ${item.parentEmail} ${item.childName} ${item.courseTitle} ${item.address} ${item.trainerName ?? ''}`.toLowerCase();
+      const hay = `${item.parentName} ${item.parentEmail} ${item.phone} ${item.childName} ${item.courseTitle} ${item.address} ${item.trainerName ?? ''}`.toLowerCase();
       if (!hay.includes(query)) return false;
     }
     return true;
@@ -366,7 +366,9 @@ export function buildRegisteredDirectory(
 
     if (query) {
       const childNames = userChildren.map((c) => `${c.firstName} ${c.lastName} ${c.schoolLevel}`).join(' ');
-      const enrollmentText = userEnrollments.map((e) => `${e.childName} ${e.courseTitle} ${e.address}`).join(' ');
+      const enrollmentText = userEnrollments
+        .map((e) => `${e.childName} ${e.courseTitle} ${e.address} ${e.phone}`)
+        .join(' ');
       const hay = `${u.displayName} ${u.email} ${u.phone ?? ''} ${u.address ?? ''} ${childNames} ${enrollmentText}`.toLowerCase();
       if (!hay.includes(query)) continue;
     }
@@ -380,6 +382,44 @@ export function buildRegisteredDirectory(
   }
 
   return result.sort((a, b) => b.user.createdAt.localeCompare(a.user.createdAt));
+}
+
+export function isValidPhoneNumber(value: string | undefined | null): boolean {
+  const trimmed = (value ?? '').trim();
+  if (!trimmed || trimmed.length > 30) return false;
+  if (!/^[+]?[0-9\s().-]+$/.test(trimmed)) return false;
+  const digits = trimmed.replace(/\D/g, '');
+  return digits.length >= 8 && digits.length <= 15;
+}
+
+export interface PhoneContactLinks {
+  displayPhone: string;
+  telHref: string;
+  smsHref: string;
+  whatsappHref: string;
+}
+
+export function buildPhoneLinks(
+  phone: string | undefined | null,
+  defaultMessage?: string
+): PhoneContactLinks | null {
+  const displayPhone = (phone ?? '').trim();
+  const digits = displayPhone.replace(/\D/g, '');
+  if (digits.length < 6) return null;
+
+  const hasPlus = displayPhone.startsWith('+');
+  const telTarget = hasPlus ? `+${digits}` : digits;
+  const waDigits = digits.startsWith('00') ? digits.slice(2) : digits;
+  const encodedMsg = defaultMessage ? encodeURIComponent(defaultMessage) : '';
+
+  return {
+    displayPhone,
+    telHref: `tel:${telTarget}`,
+    smsHref: encodedMsg ? `sms:${telTarget}?body=${encodedMsg}` : `sms:${telTarget}`,
+    whatsappHref: encodedMsg
+      ? `https://wa.me/${waDigits}?text=${encodedMsg}`
+      : `https://wa.me/${waDigits}`,
+  };
 }
 
 export function deriveShortDescription(description: string, maxLen = 280): string {

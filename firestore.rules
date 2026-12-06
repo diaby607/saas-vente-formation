@@ -252,10 +252,12 @@ service cloud.firestore {
       allow update: if isSignedIn() && isValidId(userId) &&
         isValidUser(incoming()) &&
         incoming().uid == existing().uid &&
+        incoming().role == existing().role &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          isAdmin() ||
-          (isOwner(userId) && incoming().role == existing().role &&
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'phone', 'address', 'updatedAt'])) ||
+          (isOwner(userId) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'address', 'updatedAt']))
         );
       allow delete: if isValidId(userId) && isAdmin();

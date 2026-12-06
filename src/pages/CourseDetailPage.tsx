@@ -98,14 +98,11 @@ export function CourseDetailPage() {
           </div>
 
           <div className="p-4 sm:p-6 space-y-3 flex-1 flex flex-col justify-between">
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <p className="font-display text-2xl sm:text-3xl font-bold text-[#1E3A8A] tabular-nums leading-none">
                 {formatCurrency(course.price, settings.currency)}
               </p>
-              <p className="text-xs font-semibold text-emerald-700">
-                Sans paiement sur le site · L’équipe vous contacte
-              </p>
-              <p className="pt-1 text-xs sm:text-sm text-slate-600 inline-flex items-center gap-1.5 tabular-nums">
+              <p className="text-xs sm:text-sm text-slate-600 inline-flex items-center gap-1.5 tabular-nums">
                 <Clock className="w-4 h-4 text-[#F97316] shrink-0" aria-hidden="true" />
                 <span>
                   {course.durationHours}h · {course.sessionsCount} séances · {course.level}

@@ -76,7 +76,7 @@ export function ImageDropImporter({
   const sizeBadge = imported ? formatBytesFr(estimateDataUrlBytes(value)) : null;
 
   return (
-    <div className="space-y-2">
+    <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label htmlFor={inputId} className="block text-xs font-semibold text-slate-700">
           {label}
@@ -100,7 +100,7 @@ export function ImageDropImporter({
           const dropped = e.dataTransfer.files?.[0];
           void handleFile(dropped);
         }}
-        className={`rounded-2xl border-2 border-dashed transition-colors p-3 ${
+        className={`rounded-2xl border-2 border-dashed transition-colors ${compact ? 'p-2' : 'p-3'} ${
           isDragging
             ? 'border-[#F97316] bg-orange-50/60'
             : 'border-slate-200 bg-slate-50/60 hover:border-slate-300'
@@ -116,10 +116,10 @@ export function ImageDropImporter({
           className="sr-only"
         />
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+        <div className={`flex flex-col sm:flex-row items-stretch sm:items-center ${compact ? 'gap-2.5' : 'gap-3'}`}>
           <div
             className={`${
-              compact ? 'w-16 h-16' : 'w-full sm:w-28 h-28 sm:h-20'
+              compact ? 'w-14 h-14' : 'w-full sm:w-28 h-28 sm:h-20'
             } rounded-xl overflow-hidden bg-white border border-slate-200 shrink-0 flex items-center justify-center`}
           >
             {value ? (
@@ -128,24 +128,26 @@ export function ImageDropImporter({
                 src={value}
                 alt={fallbackTitle || label}
                 fallbackTitle={fallbackTitle || label}
-                className={compact ? 'w-full h-full object-contain p-1.5' : 'w-full h-full object-cover'}
+                className={compact ? 'w-full h-full object-contain p-1' : 'w-full h-full object-cover'}
               />
             ) : (
-              <div className="flex flex-col items-center justify-center text-slate-400 p-2 text-center">
-                <ImagePlus className="w-6 h-6" aria-hidden="true" />
-                <span className="text-[11px] mt-1">Aucune image</span>
+              <div className="flex flex-col items-center justify-center text-slate-400 p-1.5 text-center">
+                <ImagePlus className="w-5 h-5" aria-hidden="true" />
+                <span className="text-[10px] mt-0.5">Aucune image</span>
               </div>
             )}
           </div>
 
-          <div className="flex-1 min-w-0 space-y-2">
-            <p className="text-xs text-slate-600 leading-relaxed">{helperText}</p>
-            <div className="flex flex-wrap items-center gap-2">
+          <div className={`flex-1 min-w-0 ${compact ? 'space-y-1.5' : 'space-y-2'}`}>
+            <p className="text-xs text-slate-600 leading-snug">{helperText}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 disabled={isProcessing}
                 onClick={() => inputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-60 px-3.5 py-2 text-xs font-semibold text-white transition-colors min-h-[38px]"
+                className={`inline-flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-60 px-3 text-xs font-semibold text-white transition-colors ${
+                  compact ? 'py-1.5 min-h-[32px]' : 'py-2 min-h-[38px]'
+                }`}
               >
                 {isProcessing ? (
                   <>
@@ -167,7 +169,9 @@ export function ImageDropImporter({
                     setErrorMsg(null);
                     onChange(defaultResetUrl);
                   }}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 min-h-[38px]"
+                  className={`inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2.5 text-xs font-semibold text-slate-700 ${
+                    compact ? 'py-1.5 min-h-[32px]' : 'py-2 min-h-[38px]'
+                  }`}
                 >
                   <span>{defaultResetLabel}</span>
                 </button>
@@ -181,7 +185,9 @@ export function ImageDropImporter({
                     setErrorMsg(null);
                     onChange('');
                   }}
-                  className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-white hover:bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700 min-h-[38px]"
+                  className={`inline-flex items-center gap-1 rounded-xl border border-red-200 bg-white hover:bg-red-50 px-2.5 text-xs font-semibold text-red-700 ${
+                    compact ? 'py-1.5 min-h-[32px]' : 'py-2 min-h-[38px]'
+                  }`}
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Retirer</span>
@@ -199,7 +205,7 @@ export function ImageDropImporter({
       )}
 
       {presets && presets.length > 0 && (
-        <div className="space-y-1.5 pt-0.5">
+        <div className={compact ? 'space-y-1' : 'space-y-1.5 pt-0.5'}>
           <p className="text-[11px] font-medium text-slate-500">
             Ou choisir une illustration intégrée :
           </p>
@@ -212,7 +218,7 @@ export function ImageDropImporter({
                   setErrorMsg(null);
                   onChange(preset.url);
                 }}
-                className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`rounded-lg border px-2 py-0.5 text-xs font-medium transition-colors ${
                   value === preset.url
                     ? 'border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]'
                     : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'

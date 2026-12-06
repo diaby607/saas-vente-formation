@@ -69,11 +69,7 @@ export async function upsertUserProfile(params: {
     const isBootstrapAdmin = params.email.toLowerCase() === 'diaby607622@gmail.com';
     if (snap.exists()) {
       const data = snap.data();
-      let resolvedRole = data.role as UserRole;
-      if (isBootstrapAdmin && resolvedRole !== 'admin') {
-        resolvedRole = 'admin';
-        await updateDoc(ref, { role: 'admin', updatedAt: serverTimestamp() });
-      }
+      const resolvedRole = data.role as UserRole;
       return {
         uid: data.uid,
         email: data.email,
@@ -118,21 +114,9 @@ export async function upsertUserProfile(params: {
   }
 }
 
-export async function updateUserRoleDoc(uid: string, role: UserRole): Promise<void> {
-  const path = `users/${uid}`;
-  try {
-    await updateDoc(doc(db, 'users', uid), {
-      role,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
 export async function updateUserDoc(
   uid: string,
-  updates: Partial<Pick<AppUser, 'displayName' | 'email' | 'phone' | 'address' | 'role'>>
+  updates: Partial<Pick<AppUser, 'displayName' | 'email' | 'phone' | 'address'>>
 ): Promise<void> {
   const path = `users/${uid}`;
   try {
@@ -143,7 +127,6 @@ export async function updateUserDoc(
     if (updates.email !== undefined) cleanUpdates.email = clampStr(updates.email, 200);
     if (updates.phone !== undefined) cleanUpdates.phone = clampStr(updates.phone, 30);
     if (updates.address !== undefined) cleanUpdates.address = clampStr(updates.address, 250);
-    if (updates.role !== undefined) cleanUpdates.role = updates.role;
     await updateDoc(doc(db, 'users', uid), cleanUpdates);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -686,6 +669,10 @@ export async function createEnrollmentWithChildBatch(
     const safeCourseTitle = clampStr(enrollment.courseTitle, 140);
     const safeSchoolLevel = clampStr(child.schoolLevel, 60);
 
+    if (safePhone.length < 6) {
+      throw new Error('Un numéro de téléphone valide est obligatoire.');
+    }
+
     batch.set(childRef, {
       id: clampStr(child.id, 128),
       parentId: clampStr(child.parentId, 128),
@@ -707,7 +694,7 @@ export async function createEnrollmentWithChildBatch(
       courseTitle: safeCourseTitle.length >= 3 ? safeCourseTitle : 'Formation à domicile',
       address: safeAddress.length >= 5 ? safeAddress : `${safeAddress} — à préciser`.slice(0, 300),
       preferredSchedule: safeSchedule.length >= 3 ? safeSchedule : 'À convenir',
-      phone: safePhone.length >= 6 ? safePhone : '000000',
+      phone: safePhone,
       status: 'en_attente',
       paymentStatus: 'en_attente',
       paymentMethod: enrollment.paymentMethod,
@@ -734,6 +721,9 @@ export async function createEnrollmentDoc(
     const safeSchedule = clampStr(enrollment.preferredSchedule, 200);
     const safePhone = clampStr(enrollment.phone, 30);
     const safeCourseTitle = clampStr(enrollment.courseTitle, 140);
+    if (safePhone.length < 6) {
+      throw new Error('Un numéro de téléphone valide est obligatoire.');
+    }
     await setDoc(doc(db, 'enrollments', enrollment.id), {
       id: clampStr(enrollment.id, 128),
       parentId: clampStr(enrollment.parentId, 128),
@@ -745,7 +735,7 @@ export async function createEnrollmentDoc(
       courseTitle: safeCourseTitle.length >= 3 ? safeCourseTitle : 'Formation à domicile',
       address: safeAddress.length >= 5 ? safeAddress : `${safeAddress} — à préciser`.slice(0, 300),
       preferredSchedule: safeSchedule.length >= 3 ? safeSchedule : 'À convenir',
-      phone: safePhone.length >= 6 ? safePhone : '000000',
+      phone: safePhone,
       status: 'en_attente',
       paymentStatus: 'en_attente',
       paymentMethod: enrollment.paymentMethod,
