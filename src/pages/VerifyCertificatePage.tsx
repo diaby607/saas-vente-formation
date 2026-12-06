@@ -35,6 +35,19 @@ export function VerifyCertificatePage() {
         if (active) setCert(localFound);
       } else {
         try {
+          const res = await fetch(`/api/public/certificates/${encodeURIComponent(targetNum)}`);
+          if (res.ok) {
+            const payload = (await res.json()) as { certificate?: CertificateRecord };
+            if (active && payload.certificate) {
+              setCert(payload.certificate);
+              setLoading(false);
+              return;
+            }
+          }
+        } catch {
+          // continue to Firestore fallback
+        }
+        try {
           const remote = await getCertificateByNumber(targetNum);
           if (active) setCert(remote);
         } catch {

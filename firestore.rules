@@ -352,8 +352,7 @@ service cloud.firestore {
         isValidTeacherApplication(incoming()) &&
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(appId);
     }
 

@@ -40,10 +40,10 @@ export function ParentDashboardPage() {
           Connectez-vous à votre compte parent pour suivre les séances à domicile et les certificats de vos enfants.
         </p>
         <Link
-          to="/connexion"
-          className="btn-pro mt-4 inline-flex items-center justify-center rounded-xl bg-[#F97316] px-6 py-2.5 text-sm font-semibold text-white"
+          to="/"
+          className="btn-pro mt-4 inline-flex items-center justify-center rounded-xl bg-[#1E3A8A] px-6 py-2.5 text-sm font-semibold text-white"
         >
-          Accéder à mon espace
+          Retour à l’accueil
         </Link>
       </MotionPage>
     );

@@ -15,8 +15,15 @@ import {
   createSessionDoc,
   createTeacherApplicationDoc,
   deleteCategoryDoc,
+  deleteCertificateDoc,
+  deleteChildDoc,
   deleteCourseDoc,
+  deleteEnrollmentDoc,
   deleteSchoolLevelDoc,
+  deleteSessionDoc,
+  deleteTeacherApplicationDoc,
+  deleteTrainerDoc,
+  deleteUserDoc,
   markNotificationReadDoc,
   saveCategoryDoc,
   saveCourseDoc,
@@ -29,8 +36,13 @@ import {
   subscribeRoleCollections,
   subscribeSchoolLevels,
   subscribeSiteSettings,
+  updateCertificateDoc,
+  updateChildDoc,
   updateEnrollmentDoc,
+  updateSessionDoc,
+  updateTeacherApplicationDoc,
   updateTeacherApplicationStatusDoc,
+  updateUserDoc,
   updateUserRoleDoc,
   upsertUserProfile,
 } from '../services/firestoreApi';
@@ -188,13 +200,32 @@ function formatActionError(error: unknown, fallback: string): string {
   if (isTransientNetworkError(error)) {
     return 'Connexion instable ou hors ligne. Réessayez dès que le réseau est rétabli.';
   }
-  return fallback;
+  return error.message || fallback;
+}
+
+async function apiFetch<T>(url: string, options: RequestInit = {}, token?: string | null): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options.headers as Record<string, string>) || {}),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(url, { ...options, headers });
+  const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
+  if (!res.ok) {
+    throw new Error(data.error || `Erreur serveur (${res.status})`);
+  }
+  return data;
 }
 
 interface AppStore {
   authReady: boolean;
   isLiveFirebase: boolean;
   isDemoMode: boolean;
+  adminToken: string | null;
+  adminUsername: string | null;
+  claimedTrainerId: string | null;
   user: AppUser | null;
   registeredUsers: AppUser[];
   categories: Category[];
@@ -216,6 +247,8 @@ interface AppStore {
   addToast: (type: ToastItem['type'], message: string) => void;
   removeToast: (id: string) => void;
 
+  loginAdminWithCredentials: (username: string, login: string) => Promise<boolean>;
+  adminUpdateCredentials: (params: { newUsername?: string; newLogin?: string }) => Promise<boolean>;
   loginWithGoogle: () => Promise<boolean>;
   loginWithEmail: (email: string, password: string) => Promise<boolean>;
   registerWithEmail: (params: {
@@ -264,7 +297,19 @@ interface AppStore {
       trainerId?: string;
     }
   ) => Promise<boolean>;
+  adminEditEnrollment: (enrollmentId: string, updates: Partial<Enrollment>) => Promise<boolean>;
+  adminDeleteEnrollment: (enrollmentId: string) => Promise<boolean>;
+  adminUpdateSession: (
+    sessionId: string,
+    updates: Partial<Pick<TrainingSession, 'sessionNumber' | 'scheduledDate' | 'status' | 'summary'>>
+  ) => Promise<boolean>;
+  adminDeleteSession: (sessionId: string) => Promise<boolean>;
   adminGenerateCertificate: (enrollmentId: string) => Promise<CertificateRecord | null>;
+  adminUpdateCertificate: (
+    certNumber: string,
+    updates: Partial<Pick<CertificateRecord, 'childName' | 'courseTitle' | 'trainerName' | 'issuedAtLabel' | 'valid'>>
+  ) => Promise<boolean>;
+  adminDeleteCertificate: (certNumber: string) => Promise<boolean>;
   adminSaveCourse: (course: Course) => Promise<boolean>;
   adminDeleteCourse: (courseId: string) => Promise<boolean>;
   adminSaveCategory: (category: Category) => Promise<boolean>;
@@ -272,10 +317,26 @@ interface AppStore {
   adminSaveSchoolLevel: (level: SchoolLevel) => Promise<boolean>;
   adminDeleteSchoolLevel: (levelId: string) => Promise<boolean>;
   adminUpdateUserRole: (uid: string, role: UserRole) => Promise<boolean>;
+  adminUpdateUser: (
+    uid: string,
+    updates: Partial<Pick<AppUser, 'displayName' | 'email' | 'phone' | 'address' | 'role'>>
+  ) => Promise<boolean>;
+  adminDeleteUser: (uid: string) => Promise<boolean>;
+  adminUpdateChild: (
+    childId: string,
+    updates: Partial<Pick<ChildProfile, 'firstName' | 'lastName' | 'birthDate' | 'schoolLevel'>>
+  ) => Promise<boolean>;
+  adminDeleteChild: (childId: string) => Promise<boolean>;
   adminSaveTrainer: (trainer: Trainer) => Promise<boolean>;
   adminToggleTrainerActive: (trainerId: string) => Promise<boolean>;
+  adminDeleteTrainer: (trainerId: string) => Promise<boolean>;
   adminAcceptTeacherApplication: (appId: string) => Promise<boolean>;
   adminRejectTeacherApplication: (appId: string) => Promise<boolean>;
+  adminUpdateTeacherApplication: (
+    appId: string,
+    updates: Partial<Omit<TeacherApplication, 'id' | 'createdAt' | 'updatedAt'>>
+  ) => Promise<boolean>;
+  adminDeleteTeacherApplication: (appId: string) => Promise<boolean>;
   adminSaveSettings: (settings: SiteSettings) => Promise<boolean>;
   adminSeedFirebaseCatalog: () => Promise<void>;
   markNotificationRead: (notifId: string) => Promise<void>;
@@ -293,6 +354,9 @@ export const useAppStore = create<AppStore>((set, get) => ({
   authReady: false,
   isLiveFirebase: false,
   isDemoMode: initialDemoMode,
+  adminToken: null,
+  adminUsername: null,
+  claimedTrainerId: null,
   user: null,
   registeredUsers: initialDemoMode ? initialSandbox.registeredUsers : [],
   categories: initialSandbox.categories,
@@ -394,6 +458,26 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   init: () => {
     let roleUnsubs: (() => void)[] = [];
+
+    // Hydrate public catalog, categories, school levels & settings from Express server
+    void apiFetch<{
+      courses: Course[];
+      categories: Category[];
+      schoolLevels: SchoolLevel[];
+      settings: SiteSettings;
+    }>('/api/public-state')
+      .then((pub) => {
+        if (get().isDemoMode) return;
+        set((s) => ({
+          courses: Array.isArray(pub.courses) ? pub.courses : s.courses,
+          categories: Array.isArray(pub.categories) ? pub.categories : s.categories,
+          schoolLevels: Array.isArray(pub.schoolLevels) ? pub.schoolLevels : s.schoolLevels,
+          settings: pub.settings ? { ...s.settings, ...pub.settings } : s.settings,
+        }));
+      })
+      .catch(() => {
+        // Fallback to local seed / Firestore
+      });
 
     const unsubCourses = subscribePublicCourses(
       (liveCourses) => {
@@ -525,6 +609,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
           );
         }
       } else {
+        if (get().adminToken) {
+          set({ authReady: true });
+          return;
+        }
         const savedDemoRole = localStorage.getItem(DEMO_ROLE_KEY) as UserRole | null;
         if (savedDemoRole && SEED_DEMO_USERS[savedDemoRole]) {
           const sandbox = loadSandboxState();
@@ -578,6 +666,88 @@ export const useAppStore = create<AppStore>((set, get) => ({
       unsubSettings();
       roleUnsubs.forEach((u) => u());
     };
+  },
+
+  loginAdminWithCredentials: async (username, login) => {
+    try {
+      const authRes = await apiFetch<{
+        token: string;
+        username: string;
+        user: AppUser;
+      }>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username: username.trim(), login: login.trim() }),
+      });
+
+      const fullState = await apiFetch<SandboxState & { adminUsername: string }>(
+        '/api/admin/state',
+        {},
+        authRes.token
+      );
+
+      localStorage.removeItem(DEMO_ROLE_KEY);
+      set({
+        authReady: true,
+        isLiveFirebase: false,
+        isDemoMode: false,
+        adminToken: authRes.token,
+        adminUsername: fullState.adminUsername || authRes.username,
+        user: authRes.user,
+        registeredUsers: fullState.registeredUsers,
+        children: fullState.children,
+        categories: fullState.categories,
+        schoolLevels: fullState.schoolLevels,
+        courses: fullState.courses,
+        trainers: fullState.trainers,
+        teacherApplications: fullState.teacherApplications,
+        enrollments: fullState.enrollments,
+        sessions: fullState.sessions,
+        certificates: fullState.certificates,
+        notifications: fullState.notifications,
+        settings: fullState.settings,
+      });
+      get().addToast('success', 'Connexion administrateur réussie.');
+      return true;
+    } catch (error) {
+      get().addToast('error', formatActionError(error, 'Identifiants incorrects.'));
+      return false;
+    }
+  },
+
+  adminUpdateCredentials: async ({ newUsername, newLogin }) => {
+    const state = get();
+    if (!state.adminToken) {
+      get().addToast('error', 'Session administrateur requise pour modifier ces identifiants.');
+      return false;
+    }
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        token: string;
+        username: string;
+        user: AppUser;
+      }>(
+        '/api/admin/credentials',
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            ...(newUsername?.trim() ? { newUsername: newUsername.trim() } : {}),
+            ...(newLogin?.trim() ? { newLogin: newLogin.trim() } : {}),
+          }),
+        },
+        state.adminToken
+      );
+      set({
+        adminToken: res.token,
+        adminUsername: res.username,
+        user: res.user,
+      });
+      get().addToast('success', 'Identifiants de connexion mis à jour.');
+      return true;
+    } catch (error) {
+      get().addToast('error', formatActionError(error, 'Impossible de modifier les identifiants.'));
+      return false;
+    }
   },
 
   loginWithGoogle: async () => {
@@ -690,6 +860,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
     }
     set({
       user: null,
+      adminToken: null,
+      adminUsername: null,
       isLiveFirebase: false,
       isDemoMode: false,
       children: [],
@@ -809,13 +981,51 @@ export const useAppStore = create<AppStore>((set, get) => ({
       return newEnrollment;
     }
 
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; child: ChildProfile; enrollment: Enrollment }>(
+          '/api/admin/enrollments',
+          {
+            method: 'POST',
+            body: JSON.stringify({ child: newChild, enrollment: newEnrollment }),
+          },
+          state.adminToken
+        );
+        set((s) => {
+          const userExists = s.registeredUsers.some((u) => u.uid === applicantUser.uid);
+          return {
+            registeredUsers: userExists ? s.registeredUsers : [applicantUser, ...s.registeredUsers],
+            children: [res.child, ...s.children],
+            enrollments: [res.enrollment, ...s.enrollments],
+          };
+        });
+        get().addToast('success', 'Inscription ajoutée.');
+        return res.enrollment;
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible d’ajouter l’inscription.'));
+        return null;
+      }
+    }
+
     try {
-      await createEnrollmentWithChildBatch(newChild, newEnrollment);
-      if (auth.currentUser) {
-        try {
-          await createNotificationDoc(newNotif);
-        } catch {
-          // Notification failure does not block enrollment
+      let persisted = false;
+      try {
+        await apiFetch('/api/public/enrollments', {
+          method: 'POST',
+          body: JSON.stringify({ child: newChild, enrollment: newEnrollment }),
+        });
+        persisted = true;
+      } catch {
+        // Fallback to Firestore below
+      }
+      if (state.isLiveFirebase || !persisted) {
+        await createEnrollmentWithChildBatch(newChild, newEnrollment);
+        if (auth.currentUser) {
+          try {
+            await createNotificationDoc(newNotif);
+          } catch {
+            // Notification failure does not block enrollment
+          }
         }
       }
       get().addToast('success', 'Demande envoyée ! Notre équipe vous contactera très rapidement.');
@@ -883,7 +1093,19 @@ export const useAppStore = create<AppStore>((set, get) => ({
     }
 
     try {
-      await createTeacherApplicationDoc(newApp);
+      let persisted = false;
+      try {
+        await apiFetch('/api/public/teacher-applications', {
+          method: 'POST',
+          body: JSON.stringify(newApp),
+        });
+        persisted = true;
+      } catch {
+        // Fallback to Firestore
+      }
+      if (state.isLiveFirebase || !persisted) {
+        await createTeacherApplicationDoc(newApp);
+      }
       get().addToast('success', 'Candidature enseignant envoyée ! L’administration vous contactera bientôt.');
       return newApp;
     } catch (error) {
@@ -1052,7 +1274,38 @@ export const useAppStore = create<AppStore>((set, get) => ({
       createdAt: nowIso,
     };
 
-    if (!state.isDemoMode) {
+    if (state.adminToken) {
+      try {
+        await apiFetch<{ ok: boolean; certificate: CertificateRecord }>(
+          '/api/admin/certificates',
+          { method: 'POST', body: JSON.stringify(cert) },
+          state.adminToken
+        );
+        const enrRes = await apiFetch<{ ok: boolean; enrollment: Enrollment }>(
+          `/api/admin/enrollments/${encodeURIComponent(enrollmentId)}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({
+              status: 'terminee',
+              progressPercent: 100,
+              completedSessions: target.totalSessions,
+              trainerNotes: notes || target.trainerNotes || '',
+              certificateNumber: certNumber,
+            }),
+          },
+          state.adminToken
+        );
+        set((s) => ({
+          enrollments: s.enrollments.map((e) => (e.id === enrollmentId ? enrRes.enrollment : e)),
+          certificates: s.certificates.some((c) => c.certificateNumber === certNumber)
+            ? s.certificates
+            : [cert, ...s.certificates],
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de générer le certificat.'));
+        return null;
+      }
+    } else if (!state.isDemoMode) {
       try {
         await createCertificateDoc(cert);
         await updateEnrollmentDoc(enrollmentId, {
@@ -1138,7 +1391,34 @@ export const useAppStore = create<AppStore>((set, get) => ({
             }
           : null;
 
-    if (!state.isDemoMode) {
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; enrollment: Enrollment }>(
+          `/api/admin/enrollments/${encodeURIComponent(enrollmentId)}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({
+              ...(updates.status ? { status: updates.status } : {}),
+              ...(updates.paymentStatus ? { paymentStatus: updates.paymentStatus } : {}),
+              ...(trainer
+                ? {
+                    trainerId: trainer.id,
+                    trainerUserId: trainer.userId || trainer.id,
+                    trainerName: trainer.fullName,
+                  }
+                : {}),
+            }),
+          },
+          state.adminToken
+        );
+        set((s) => ({
+          enrollments: s.enrollments.map((e) => (e.id === enrollmentId ? res.enrollment : e)),
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de mettre à jour l’inscription.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
       try {
         await updateEnrollmentDoc(enrollmentId, {
           ...(updates.status ? { status: updates.status } : {}),
@@ -1194,13 +1474,242 @@ export const useAppStore = create<AppStore>((set, get) => ({
     return true;
   },
 
+  adminEditEnrollment: async (enrollmentId, updates) => {
+    const state = get();
+    const nowIso = new Date().toISOString();
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; enrollment: Enrollment }>(
+          `/api/admin/enrollments/${encodeURIComponent(enrollmentId)}`,
+          { method: 'PUT', body: JSON.stringify(updates) },
+          state.adminToken
+        );
+        set((s) => ({
+          enrollments: s.enrollments.map((e) => (e.id === enrollmentId ? res.enrollment : e)),
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de modifier l’inscription.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
+      try {
+        await updateEnrollmentDoc(enrollmentId, updates);
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de modifier l’inscription.'));
+        return false;
+      }
+    } else {
+      const nextEnrollments = state.enrollments.map((e) =>
+        e.id === enrollmentId ? { ...e, ...updates, updatedAt: nowIso } : e
+      );
+      const nextState: SandboxState = { ...loadSandboxState(), enrollments: nextEnrollments };
+      saveSandboxState(nextState);
+      set({ enrollments: nextEnrollments });
+    }
+    get().addToast('success', 'Inscription modifiée.');
+    return true;
+  },
+
+  adminDeleteEnrollment: async (enrollmentId) => {
+    const state = get();
+    if (state.adminToken) {
+      try {
+        await apiFetch(
+          `/api/admin/enrollments/${encodeURIComponent(enrollmentId)}`,
+          { method: 'DELETE' },
+          state.adminToken
+        );
+        set((s) => ({
+          enrollments: s.enrollments.filter((e) => e.id !== enrollmentId),
+          sessions: s.sessions.filter((sess) => sess.enrollmentId !== enrollmentId),
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer l’inscription.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
+      try {
+        await deleteEnrollmentDoc(enrollmentId);
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer l’inscription.'));
+        return false;
+      }
+    } else {
+      const nextEnrollments = state.enrollments.filter((e) => e.id !== enrollmentId);
+      const nextSessions = state.sessions.filter((sess) => sess.enrollmentId !== enrollmentId);
+      const nextState: SandboxState = {
+        ...loadSandboxState(),
+        enrollments: nextEnrollments,
+        sessions: nextSessions,
+      };
+      saveSandboxState(nextState);
+      set({ enrollments: nextEnrollments, sessions: nextSessions });
+    }
+    get().addToast('info', 'Inscription supprimée.');
+    return true;
+  },
+
+  adminUpdateSession: async (sessionId, updates) => {
+    const state = get();
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; session: TrainingSession }>(
+          `/api/admin/sessions/${encodeURIComponent(sessionId)}`,
+          { method: 'PUT', body: JSON.stringify(updates) },
+          state.adminToken
+        );
+        set((s) => ({
+          sessions: s.sessions.map((sess) => (sess.id === sessionId ? res.session : sess)),
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de modifier la séance.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
+      try {
+        await updateSessionDoc(sessionId, updates);
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de modifier la séance.'));
+        return false;
+      }
+    } else {
+      const nextSessions = state.sessions.map((sess) =>
+        sess.id === sessionId ? { ...sess, ...updates } : sess
+      );
+      saveSandboxState({ ...loadSandboxState(), sessions: nextSessions });
+      set({ sessions: nextSessions });
+    }
+    get().addToast('success', 'Séance modifiée.');
+    return true;
+  },
+
+  adminDeleteSession: async (sessionId) => {
+    const state = get();
+    if (state.adminToken) {
+      try {
+        await apiFetch(
+          `/api/admin/sessions/${encodeURIComponent(sessionId)}`,
+          { method: 'DELETE' },
+          state.adminToken
+        );
+        set((s) => ({ sessions: s.sessions.filter((sess) => sess.id !== sessionId) }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer la séance.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
+      try {
+        await deleteSessionDoc(sessionId);
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer la séance.'));
+        return false;
+      }
+    } else {
+      const nextSessions = state.sessions.filter((sess) => sess.id !== sessionId);
+      saveSandboxState({ ...loadSandboxState(), sessions: nextSessions });
+      set({ sessions: nextSessions });
+    }
+    get().addToast('info', 'Séance supprimée.');
+    return true;
+  },
+
   adminGenerateCertificate: async (enrollmentId) => {
     return get().trainerCompleteTraining(enrollmentId, 'Validation administrative et certification officielle.');
   },
 
+  adminUpdateCertificate: async (certNumber, updates) => {
+    const state = get();
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; certificate: CertificateRecord }>(
+          `/api/admin/certificates/${encodeURIComponent(certNumber)}`,
+          { method: 'PUT', body: JSON.stringify(updates) },
+          state.adminToken
+        );
+        set((s) => ({
+          certificates: s.certificates.map((c) =>
+            c.certificateNumber === certNumber ? res.certificate : c
+          ),
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de modifier le certificat.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
+      try {
+        await updateCertificateDoc(certNumber, updates);
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de modifier le certificat.'));
+        return false;
+      }
+    } else {
+      const nextCerts = state.certificates.map((c) =>
+        c.certificateNumber === certNumber ? { ...c, ...updates } : c
+      );
+      saveSandboxState({ ...loadSandboxState(), certificates: nextCerts });
+      set({ certificates: nextCerts });
+    }
+    get().addToast('success', 'Certificat modifié.');
+    return true;
+  },
+
+  adminDeleteCertificate: async (certNumber) => {
+    const state = get();
+    if (state.adminToken) {
+      try {
+        await apiFetch(
+          `/api/admin/certificates/${encodeURIComponent(certNumber)}`,
+          { method: 'DELETE' },
+          state.adminToken
+        );
+        set((s) => ({
+          certificates: s.certificates.filter((c) => c.certificateNumber !== certNumber),
+          enrollments: s.enrollments.map((e) =>
+            e.certificateNumber === certNumber ? { ...e, certificateNumber: undefined } : e
+          ),
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer le certificat.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
+      try {
+        await deleteCertificateDoc(certNumber);
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer le certificat.'));
+        return false;
+      }
+    } else {
+      const nextCerts = state.certificates.filter((c) => c.certificateNumber !== certNumber);
+      saveSandboxState({ ...loadSandboxState(), certificates: nextCerts });
+      set({ certificates: nextCerts });
+    }
+    get().addToast('info', 'Certificat supprimé.');
+    return true;
+  },
+
   adminSaveCourse: async (course) => {
     const state = get();
-    if (!state.isDemoMode) {
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; course: Course }>(
+          `/api/admin/courses/${encodeURIComponent(course.id)}`,
+          { method: 'PUT', body: JSON.stringify(course) },
+          state.adminToken
+        );
+        set((s) => {
+          const exists = s.courses.some((c) => c.id === res.course.id);
+          return {
+            courses: exists
+              ? s.courses.map((c) => (c.id === res.course.id ? res.course : c))
+              : [res.course, ...s.courses],
+          };
+        });
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible d’enregistrer cette formation.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
       try {
         await saveCourseDoc(course);
       } catch (error) {
@@ -1222,7 +1731,19 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   adminDeleteCourse: async (courseId) => {
     const state = get();
-    if (!state.isDemoMode) {
+    if (state.adminToken) {
+      try {
+        await apiFetch(
+          `/api/admin/courses/${encodeURIComponent(courseId)}`,
+          { method: 'DELETE' },
+          state.adminToken
+        );
+        set((s) => ({ courses: s.courses.filter((c) => c.id !== courseId) }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer cette formation.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
       try {
         await deleteCourseDoc(courseId);
       } catch (error) {
@@ -1241,7 +1762,26 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   adminSaveCategory: async (category) => {
     const state = get();
-    if (!state.isDemoMode) {
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; category: Category }>(
+          `/api/admin/categories/${encodeURIComponent(category.id)}`,
+          { method: 'PUT', body: JSON.stringify(category) },
+          state.adminToken
+        );
+        set((s) => {
+          const exists = s.categories.some((c) => c.id === res.category.id);
+          return {
+            categories: exists
+              ? s.categories.map((c) => (c.id === res.category.id ? res.category : c))
+              : [res.category, ...s.categories],
+          };
+        });
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible d’enregistrer cette catégorie.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
       try {
         await saveCategoryDoc(category);
       } catch (error) {
@@ -1263,7 +1803,19 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   adminDeleteCategory: async (categoryId) => {
     const state = get();
-    if (!state.isDemoMode) {
+    if (state.adminToken) {
+      try {
+        await apiFetch(
+          `/api/admin/categories/${encodeURIComponent(categoryId)}`,
+          { method: 'DELETE' },
+          state.adminToken
+        );
+        set((s) => ({ categories: s.categories.filter((c) => c.id !== categoryId) }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer cette catégorie.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
       try {
         await deleteCategoryDoc(categoryId);
       } catch (error) {
@@ -1282,7 +1834,26 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   adminSaveSchoolLevel: async (level) => {
     const state = get();
-    if (!state.isDemoMode) {
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; level: SchoolLevel }>(
+          `/api/admin/school-levels/${encodeURIComponent(level.id)}`,
+          { method: 'PUT', body: JSON.stringify(level) },
+          state.adminToken
+        );
+        set((s) => {
+          const exists = s.schoolLevels.some((l) => l.id === res.level.id);
+          return {
+            schoolLevels: exists
+              ? s.schoolLevels.map((l) => (l.id === res.level.id ? res.level : l))
+              : [...s.schoolLevels, res.level],
+          };
+        });
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible d’enregistrer cette classe.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
       try {
         await saveSchoolLevelDoc(level);
       } catch (error) {
@@ -1304,7 +1875,19 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   adminDeleteSchoolLevel: async (levelId) => {
     const state = get();
-    if (!state.isDemoMode) {
+    if (state.adminToken) {
+      try {
+        await apiFetch(
+          `/api/admin/school-levels/${encodeURIComponent(levelId)}`,
+          { method: 'DELETE' },
+          state.adminToken
+        );
+        set((s) => ({ schoolLevels: s.schoolLevels.filter((l) => l.id !== levelId) }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer cette classe.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
       try {
         await deleteSchoolLevelDoc(levelId);
       } catch (error) {
@@ -1325,7 +1908,21 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const state = get();
     const targetUser = state.registeredUsers.find((u) => u.uid === uid);
 
-    if (!state.isDemoMode) {
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; user: AppUser }>(
+          `/api/admin/users/${encodeURIComponent(uid)}`,
+          { method: 'PUT', body: JSON.stringify({ role }) },
+          state.adminToken
+        );
+        set((s) => ({
+          registeredUsers: s.registeredUsers.map((u) => (u.uid === uid ? res.user : u)),
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de modifier le rôle utilisateur.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
       try {
         await updateUserRoleDoc(uid, role);
         if (role === 'formateur' && targetUser) {
@@ -1375,9 +1972,159 @@ export const useAppStore = create<AppStore>((set, get) => ({
     return true;
   },
 
+  adminUpdateUser: async (uid, updates) => {
+    const state = get();
+    const nowIso = new Date().toISOString();
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; user: AppUser }>(
+          `/api/admin/users/${encodeURIComponent(uid)}`,
+          { method: 'PUT', body: JSON.stringify(updates) },
+          state.adminToken
+        );
+        set((s) => ({
+          registeredUsers: s.registeredUsers.map((u) => (u.uid === uid ? res.user : u)),
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de modifier cet utilisateur.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
+      try {
+        await updateUserDoc(uid, updates);
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de modifier cet utilisateur.'));
+        return false;
+      }
+    } else {
+      const nextUsers = state.registeredUsers.map((u) =>
+        u.uid === uid ? { ...u, ...updates, updatedAt: nowIso } : u
+      );
+      saveSandboxState({ ...loadSandboxState(), registeredUsers: nextUsers });
+      set({ registeredUsers: nextUsers });
+    }
+    get().addToast('success', 'Profil utilisateur modifié.');
+    return true;
+  },
+
+  adminDeleteUser: async (uid) => {
+    const state = get();
+    if (state.adminToken) {
+      try {
+        await apiFetch(
+          `/api/admin/users/${encodeURIComponent(uid)}`,
+          { method: 'DELETE' },
+          state.adminToken
+        );
+        set((s) => ({
+          registeredUsers: s.registeredUsers.filter((u) => u.uid !== uid),
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer cet utilisateur.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
+      try {
+        await deleteUserDoc(uid);
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer cet utilisateur.'));
+        return false;
+      }
+    } else {
+      const nextUsers = state.registeredUsers.filter((u) => u.uid !== uid);
+      saveSandboxState({ ...loadSandboxState(), registeredUsers: nextUsers });
+      set({ registeredUsers: nextUsers });
+    }
+    get().addToast('info', 'Utilisateur supprimé.');
+    return true;
+  },
+
+  adminUpdateChild: async (childId, updates) => {
+    const state = get();
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; child: ChildProfile }>(
+          `/api/admin/children/${encodeURIComponent(childId)}`,
+          { method: 'PUT', body: JSON.stringify(updates) },
+          state.adminToken
+        );
+        set((s) => ({
+          children: s.children.map((c) => (c.id === childId ? res.child : c)),
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de modifier cet élève.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
+      try {
+        await updateChildDoc(childId, updates);
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de modifier cet élève.'));
+        return false;
+      }
+    } else {
+      const nextChildren = state.children.map((c) =>
+        c.id === childId ? { ...c, ...updates } : c
+      );
+      saveSandboxState({ ...loadSandboxState(), children: nextChildren });
+      set({ children: nextChildren });
+    }
+    get().addToast('success', 'Profil élève modifié.');
+    return true;
+  },
+
+  adminDeleteChild: async (childId) => {
+    const state = get();
+    if (state.adminToken) {
+      try {
+        await apiFetch(
+          `/api/admin/children/${encodeURIComponent(childId)}`,
+          { method: 'DELETE' },
+          state.adminToken
+        );
+        set((s) => ({ children: s.children.filter((c) => c.id !== childId) }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer cet élève.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
+      try {
+        await deleteChildDoc(childId);
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer cet élève.'));
+        return false;
+      }
+    } else {
+      const nextChildren = state.children.filter((c) => c.id !== childId);
+      saveSandboxState({ ...loadSandboxState(), children: nextChildren });
+      set({ children: nextChildren });
+    }
+    get().addToast('info', 'Élève supprimé.');
+    return true;
+  },
+
   adminSaveTrainer: async (trainer) => {
     const state = get();
-    if (!state.isDemoMode) {
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; trainer: Trainer }>(
+          `/api/admin/trainers/${encodeURIComponent(trainer.id)}`,
+          { method: 'PUT', body: JSON.stringify(trainer) },
+          state.adminToken
+        );
+        set((s) => {
+          const exists = s.trainers.some((t) => t.id === res.trainer.id);
+          return {
+            trainers: exists
+              ? s.trainers.map((t) => (t.id === res.trainer.id ? res.trainer : t))
+              : [res.trainer, ...s.trainers],
+          };
+        });
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible d’enregistrer ce formateur.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
       try {
         await saveTrainerDoc(trainer);
       } catch (error) {
@@ -1404,6 +2151,36 @@ export const useAppStore = create<AppStore>((set, get) => ({
     return get().adminSaveTrainer({ ...target, active: !target.active });
   },
 
+  adminDeleteTrainer: async (trainerId) => {
+    const state = get();
+    if (state.adminToken) {
+      try {
+        await apiFetch(
+          `/api/admin/trainers/${encodeURIComponent(trainerId)}`,
+          { method: 'DELETE' },
+          state.adminToken
+        );
+        set((s) => ({ trainers: s.trainers.filter((t) => t.id !== trainerId) }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer ce formateur.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
+      try {
+        await deleteTrainerDoc(trainerId);
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer ce formateur.'));
+        return false;
+      }
+    } else {
+      const nextTrainers = state.trainers.filter((t) => t.id !== trainerId);
+      saveSandboxState({ ...loadSandboxState(), trainers: nextTrainers });
+      set({ trainers: nextTrainers });
+    }
+    get().addToast('info', 'Formateur supprimé.');
+    return true;
+  },
+
   adminAcceptTeacherApplication: async (appId) => {
     const state = get();
     const target = state.teacherApplications.find((a) => a.id === appId);
@@ -1427,7 +2204,31 @@ export const useAppStore = create<AppStore>((set, get) => ({
       createdAt: nowIso,
     };
 
-    if (!state.isDemoMode) {
+    if (state.adminToken) {
+      try {
+        const appRes = await apiFetch<{ ok: boolean; application: TeacherApplication }>(
+          `/api/admin/teacher-applications/${encodeURIComponent(appId)}`,
+          { method: 'PUT', body: JSON.stringify({ status: 'acceptee' }) },
+          state.adminToken
+        );
+        const trRes = await apiFetch<{ ok: boolean; trainer: Trainer }>(
+          `/api/admin/trainers/${encodeURIComponent(newTrainer.id)}`,
+          { method: 'PUT', body: JSON.stringify(newTrainer) },
+          state.adminToken
+        );
+        set((s) => ({
+          teacherApplications: s.teacherApplications.map((a) =>
+            a.id === appId ? appRes.application : a
+          ),
+          trainers: s.trainers.some((t) => t.id === trRes.trainer.id)
+            ? s.trainers
+            : [trRes.trainer, ...s.trainers],
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible d’accepter cette candidature.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
       try {
         await updateTeacherApplicationStatusDoc(appId, 'acceptee');
         await saveTrainerDoc(newTrainer);
@@ -1462,7 +2263,21 @@ export const useAppStore = create<AppStore>((set, get) => ({
     if (!target) return false;
     const nowIso = new Date().toISOString();
 
-    if (!state.isDemoMode) {
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; application: TeacherApplication }>(
+          `/api/admin/teacher-applications/${encodeURIComponent(appId)}`,
+          { method: 'PUT', body: JSON.stringify({ status: 'refusee' }) },
+          state.adminToken
+        );
+        set((s) => ({
+          teacherApplications: s.teacherApplications.map((a) => (a.id === appId ? res.application : a)),
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de refuser cette candidature.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
       try {
         await updateTeacherApplicationStatusDoc(appId, 'refusee');
       } catch (error) {
@@ -1484,10 +2299,89 @@ export const useAppStore = create<AppStore>((set, get) => ({
     return true;
   },
 
+  adminUpdateTeacherApplication: async (appId, updates) => {
+    const state = get();
+    const nowIso = new Date().toISOString();
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; application: TeacherApplication }>(
+          `/api/admin/teacher-applications/${encodeURIComponent(appId)}`,
+          { method: 'PUT', body: JSON.stringify(updates) },
+          state.adminToken
+        );
+        set((s) => ({
+          teacherApplications: s.teacherApplications.map((a) => (a.id === appId ? res.application : a)),
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de modifier cette candidature.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
+      try {
+        await updateTeacherApplicationDoc(appId, updates);
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de modifier cette candidature.'));
+        return false;
+      }
+    } else {
+      const nextApps = state.teacherApplications.map((a) =>
+        a.id === appId ? { ...a, ...updates, updatedAt: nowIso } : a
+      );
+      saveSandboxState({ ...loadSandboxState(), teacherApplications: nextApps });
+      set({ teacherApplications: nextApps });
+    }
+    get().addToast('success', 'Candidature mise à jour.');
+    return true;
+  },
+
+  adminDeleteTeacherApplication: async (appId) => {
+    const state = get();
+    if (state.adminToken) {
+      try {
+        await apiFetch(
+          `/api/admin/teacher-applications/${encodeURIComponent(appId)}`,
+          { method: 'DELETE' },
+          state.adminToken
+        );
+        set((s) => ({
+          teacherApplications: s.teacherApplications.filter((a) => a.id !== appId),
+        }));
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer cette candidature.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
+      try {
+        await deleteTeacherApplicationDoc(appId);
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de supprimer cette candidature.'));
+        return false;
+      }
+    } else {
+      const nextApps = state.teacherApplications.filter((a) => a.id !== appId);
+      saveSandboxState({ ...loadSandboxState(), teacherApplications: nextApps });
+      set({ teacherApplications: nextApps });
+    }
+    get().addToast('info', 'Candidature supprimée.');
+    return true;
+  },
+
   adminSaveSettings: async (settings) => {
     const state = get();
     const updated = { ...settings, updatedAt: new Date().toISOString() };
-    if (!state.isDemoMode) {
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; settings: SiteSettings }>(
+          '/api/admin/settings',
+          { method: 'PUT', body: JSON.stringify(updated) },
+          state.adminToken
+        );
+        set({ settings: res.settings });
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible d’enregistrer les paramètres.'));
+        return false;
+      }
+    } else if (!state.isDemoMode) {
       try {
         await saveSiteSettingsDoc(updated);
       } catch (error) {

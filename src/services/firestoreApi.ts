@@ -130,6 +130,35 @@ export async function updateUserRoleDoc(uid: string, role: UserRole): Promise<vo
   }
 }
 
+export async function updateUserDoc(
+  uid: string,
+  updates: Partial<Pick<AppUser, 'displayName' | 'email' | 'phone' | 'address' | 'role'>>
+): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    const cleanUpdates: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (updates.displayName !== undefined) cleanUpdates.displayName = clampStr(updates.displayName, 120);
+    if (updates.email !== undefined) cleanUpdates.email = clampStr(updates.email, 200);
+    if (updates.phone !== undefined) cleanUpdates.phone = clampStr(updates.phone, 30);
+    if (updates.address !== undefined) cleanUpdates.address = clampStr(updates.address, 250);
+    if (updates.role !== undefined) cleanUpdates.role = updates.role;
+    await updateDoc(doc(db, 'users', uid), cleanUpdates);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteUserDoc(uid: string): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export function subscribePublicCourses(
   onData: (courses: Course[]) => void,
   onErrorFallback?: () => void
@@ -610,6 +639,32 @@ export async function createChildDoc(child: Omit<ChildProfile, 'createdAt'>): Pr
   }
 }
 
+export async function updateChildDoc(
+  childId: string,
+  updates: Partial<Pick<ChildProfile, 'firstName' | 'lastName' | 'birthDate' | 'schoolLevel'>>
+): Promise<void> {
+  const path = `children/${childId}`;
+  try {
+    const cleanUpdates: Record<string, unknown> = {};
+    if (updates.firstName !== undefined) cleanUpdates.firstName = clampStr(updates.firstName, 80);
+    if (updates.lastName !== undefined) cleanUpdates.lastName = clampStr(updates.lastName, 80);
+    if (updates.birthDate !== undefined) cleanUpdates.birthDate = clampStr(updates.birthDate, 20);
+    if (updates.schoolLevel !== undefined) cleanUpdates.schoolLevel = clampStr(updates.schoolLevel, 60);
+    await updateDoc(doc(db, 'children', childId), cleanUpdates);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteChildDoc(childId: string): Promise<void> {
+  const path = `children/${childId}`;
+  try {
+    await deleteDoc(doc(db, 'children', childId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function createEnrollmentWithChildBatch(
   child: Omit<ChildProfile, 'createdAt'>,
   enrollment: Omit<Enrollment, 'createdAt' | 'updatedAt'>
@@ -715,19 +770,39 @@ export async function updateEnrollmentDoc(
     const cleanUpdates: Record<string, unknown> = {
       updatedAt: serverTimestamp(),
     };
+    if (updates.parentName !== undefined) cleanUpdates.parentName = clampStr(updates.parentName, 120);
+    if (updates.parentEmail !== undefined) cleanUpdates.parentEmail = clampStr(updates.parentEmail, 200);
+    if (updates.childName !== undefined) cleanUpdates.childName = clampStr(updates.childName, 160);
+    if (updates.courseId !== undefined) cleanUpdates.courseId = clampStr(updates.courseId, 128);
+    if (updates.courseTitle !== undefined) cleanUpdates.courseTitle = clampStr(updates.courseTitle, 140);
+    if (updates.address !== undefined) cleanUpdates.address = clampStr(updates.address, 300);
+    if (updates.preferredSchedule !== undefined) cleanUpdates.preferredSchedule = clampStr(updates.preferredSchedule, 200);
+    if (updates.phone !== undefined) cleanUpdates.phone = clampStr(updates.phone, 30);
     if (updates.status !== undefined) cleanUpdates.status = updates.status;
     if (updates.paymentStatus !== undefined) cleanUpdates.paymentStatus = updates.paymentStatus;
+    if (updates.paymentMethod !== undefined) cleanUpdates.paymentMethod = updates.paymentMethod;
+    if (updates.amount !== undefined) cleanUpdates.amount = Math.max(0, Number(updates.amount) || 0);
     if (updates.trainerId !== undefined) cleanUpdates.trainerId = clampStr(updates.trainerId, 128);
     if (updates.trainerUserId !== undefined) cleanUpdates.trainerUserId = clampStr(updates.trainerUserId, 128);
     if (updates.trainerName !== undefined) cleanUpdates.trainerName = clampStr(updates.trainerName, 120);
     if (updates.progressPercent !== undefined) cleanUpdates.progressPercent = updates.progressPercent;
     if (updates.completedSessions !== undefined) cleanUpdates.completedSessions = updates.completedSessions;
+    if (updates.totalSessions !== undefined) cleanUpdates.totalSessions = Math.max(1, Number(updates.totalSessions) || 1);
     if (updates.trainerNotes !== undefined) cleanUpdates.trainerNotes = clampStr(updates.trainerNotes, 1000);
     if (updates.certificateNumber !== undefined) cleanUpdates.certificateNumber = clampStr(updates.certificateNumber, 64);
 
     await updateDoc(doc(db, 'enrollments', enrollmentId), cleanUpdates);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteEnrollmentDoc(enrollmentId: string): Promise<void> {
+  const path = `enrollments/${enrollmentId}`;
+  try {
+    await deleteDoc(doc(db, 'enrollments', enrollmentId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -750,6 +825,32 @@ export async function createSessionDoc(session: Omit<TrainingSession, 'createdAt
   }
 }
 
+export async function updateSessionDoc(
+  sessionId: string,
+  updates: Partial<Pick<TrainingSession, 'sessionNumber' | 'scheduledDate' | 'status' | 'summary'>>
+): Promise<void> {
+  const path = `sessions/${sessionId}`;
+  try {
+    const cleanUpdates: Record<string, unknown> = {};
+    if (updates.sessionNumber !== undefined) cleanUpdates.sessionNumber = updates.sessionNumber;
+    if (updates.scheduledDate !== undefined) cleanUpdates.scheduledDate = clampStr(updates.scheduledDate, 40);
+    if (updates.status !== undefined) cleanUpdates.status = updates.status;
+    if (updates.summary !== undefined) cleanUpdates.summary = clampStr(updates.summary, 500);
+    await updateDoc(doc(db, 'sessions', sessionId), cleanUpdates);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteSessionDoc(sessionId: string): Promise<void> {
+  const path = `sessions/${sessionId}`;
+  try {
+    await deleteDoc(doc(db, 'sessions', sessionId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function createCertificateDoc(
   cert: Omit<CertificateRecord, 'createdAt'>
 ): Promise<void> {
@@ -768,6 +869,33 @@ export async function createCertificateDoc(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCertificateDoc(
+  certNumber: string,
+  updates: Partial<Pick<CertificateRecord, 'childName' | 'courseTitle' | 'trainerName' | 'issuedAtLabel' | 'valid'>>
+): Promise<void> {
+  const path = `certificates/${certNumber}`;
+  try {
+    const cleanUpdates: Record<string, unknown> = {};
+    if (updates.childName !== undefined) cleanUpdates.childName = clampStr(updates.childName, 160);
+    if (updates.courseTitle !== undefined) cleanUpdates.courseTitle = clampStr(updates.courseTitle, 140);
+    if (updates.trainerName !== undefined) cleanUpdates.trainerName = clampStr(updates.trainerName, 120);
+    if (updates.issuedAtLabel !== undefined) cleanUpdates.issuedAtLabel = clampStr(updates.issuedAtLabel, 40);
+    if (updates.valid !== undefined) cleanUpdates.valid = Boolean(updates.valid);
+    await updateDoc(doc(db, 'certificates', certNumber), cleanUpdates);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCertificateDoc(certNumber: string): Promise<void> {
+  const path = `certificates/${certNumber}`;
+  try {
+    await deleteDoc(doc(db, 'certificates', certNumber));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -905,6 +1033,15 @@ export async function saveTrainerDoc(trainer: Trainer): Promise<void> {
   }
 }
 
+export async function deleteTrainerDoc(trainerId: string): Promise<void> {
+  const path = `trainers/${trainerId}`;
+  try {
+    await deleteDoc(doc(db, 'trainers', trainerId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function createTeacherApplicationDoc(
   app: Omit<TeacherApplication, 'createdAt' | 'updatedAt'>
 ): Promise<void> {
@@ -941,6 +1078,39 @@ export async function updateTeacherApplicationStatusDoc(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateTeacherApplicationDoc(
+  appId: string,
+  updates: Partial<Omit<TeacherApplication, 'id' | 'createdAt' | 'updatedAt'>>
+): Promise<void> {
+  const path = `teacherApplications/${appId}`;
+  try {
+    const cleanUpdates: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (updates.fullName !== undefined) cleanUpdates.fullName = clampStr(updates.fullName, 120);
+    if (updates.phone !== undefined) cleanUpdates.phone = clampStr(updates.phone, 30);
+    if (updates.email !== undefined) cleanUpdates.email = clampStr(updates.email, 200);
+    if (updates.specialty !== undefined) cleanUpdates.specialty = clampStr(updates.specialty, 120);
+    if (updates.teachingTracks !== undefined) cleanUpdates.teachingTracks = clampStr(updates.teachingTracks, 120);
+    if (updates.cityZone !== undefined) cleanUpdates.cityZone = clampStr(updates.cityZone, 120);
+    if (updates.experience !== undefined) cleanUpdates.experience = clampStr(updates.experience, 300);
+    if (updates.availability !== undefined) cleanUpdates.availability = clampStr(updates.availability, 200);
+    if (updates.status !== undefined) cleanUpdates.status = updates.status;
+    await updateDoc(doc(db, 'teacherApplications', appId), cleanUpdates);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTeacherApplicationDoc(appId: string): Promise<void> {
+  const path = `teacherApplications/${appId}`;
+  try {
+    await deleteDoc(doc(db, 'teacherApplications', appId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

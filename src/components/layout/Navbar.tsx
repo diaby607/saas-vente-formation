@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { GraduationCap, Menu, User, X } from 'lucide-react';
+import { GraduationCap, Menu, X } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { PWAInstallButton } from './PWAInstallButton';
 import { EASE_PRO, SPRING_TAB } from '../ui/MotionPrimitives';
@@ -105,16 +105,6 @@ export function Navbar() {
               Mon espace
             </Link>
           )}
-          {!user && (
-            <Link
-              to="/connexion"
-              aria-label="Connexion"
-              className="hidden md:inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600 whitespace-nowrap shrink-0 min-h-[40px]"
-            >
-              <User className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Connexion</span>
-            </Link>
-          )}
 
           <Link
             to="/inscrire"
@@ -192,16 +182,6 @@ export function Navbar() {
                 className="flex items-center px-3 py-3 rounded-xl text-base font-medium text-[#1E3A8A] bg-slate-50 min-h-[44px]"
               >
                 Mon espace
-              </Link>
-            )}
-            {!user && (
-              <Link
-                to="/connexion"
-                onClick={() => setMobileOpen(false)}
-                className="flex items-center gap-2 px-3 py-3 rounded-xl text-base font-medium text-slate-600 hover:bg-slate-50 min-h-[44px]"
-              >
-                <User className="w-4 h-4" aria-hidden="true" />
-                <span>Connexion</span>
               </Link>
             )}
             <Link

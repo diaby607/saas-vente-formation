@@ -24,7 +24,9 @@ import {
   FileSpreadsheet,
   FolderTree,
   GraduationCap,
+  KeyRound,
   LayoutDashboard,
+  Lock,
   LogOut,
   MessageCircle,
   Pencil,
@@ -32,7 +34,9 @@ import {
   Plus,
   Search,
   Settings,
+  Shield,
   Trash2,
+  User,
   UserCheck,
   UserPlus,
   Users,
@@ -65,15 +69,22 @@ import {
   SPRING_TAB,
 } from '../components/ui/MotionPrimitives';
 import type {
+  AppUser,
   Category,
+  CertificateRecord,
+  ChildProfile,
   Course,
   CourseLevel,
   Enrollment,
   EnrollmentStatus,
+  PaymentMethod,
   PaymentStatus,
   SchoolLevel,
+  SessionStatus,
+  TeacherApplication,
   TeacherApplicationStatus,
   Trainer,
+  TrainingSession,
   UserRole,
 } from '../types/domain';
 
@@ -98,6 +109,8 @@ const ROLE_LABELS: Record<UserRole, string> = {
 
 export function AdminDashboardPage() {
   const user = useAppStore((s) => s.user);
+  const adminToken = useAppStore((s) => s.adminToken);
+  const adminUsername = useAppStore((s) => s.adminUsername);
   const isLiveFirebase = useAppStore((s) => s.isLiveFirebase);
   const isDemoMode = useAppStore((s) => s.isDemoMode);
   const registeredUsers = useAppStore((s) => s.registeredUsers);
@@ -105,16 +118,27 @@ export function AdminDashboardPage() {
   const categories = useAppStore((s) => s.categories);
   const schoolLevels = useAppStore((s) => s.schoolLevels);
   const enrollments = useAppStore((s) => s.enrollments);
+  const sessions = useAppStore((s) => s.sessions);
   const teacherApplications = useAppStore((s) => s.teacherApplications);
   const courses = useAppStore((s) => s.courses);
   const trainers = useAppStore((s) => s.trainers);
   const certificates = useAppStore((s) => s.certificates);
   const settings = useAppStore((s) => s.settings);
 
+  const loginAdminWithCredentials = useAppStore((s) => s.loginAdminWithCredentials);
+  const adminUpdateCredentials = useAppStore((s) => s.adminUpdateCredentials);
   const adminUpdateEnrollment = useAppStore((s) => s.adminUpdateEnrollment);
+  const adminEditEnrollment = useAppStore((s) => s.adminEditEnrollment);
+  const adminDeleteEnrollment = useAppStore((s) => s.adminDeleteEnrollment);
+  const adminUpdateSession = useAppStore((s) => s.adminUpdateSession);
+  const adminDeleteSession = useAppStore((s) => s.adminDeleteSession);
   const adminAcceptTeacherApplication = useAppStore((s) => s.adminAcceptTeacherApplication);
   const adminRejectTeacherApplication = useAppStore((s) => s.adminRejectTeacherApplication);
+  const adminUpdateTeacherApplication = useAppStore((s) => s.adminUpdateTeacherApplication);
+  const adminDeleteTeacherApplication = useAppStore((s) => s.adminDeleteTeacherApplication);
   const adminGenerateCertificate = useAppStore((s) => s.adminGenerateCertificate);
+  const adminUpdateCertificate = useAppStore((s) => s.adminUpdateCertificate);
+  const adminDeleteCertificate = useAppStore((s) => s.adminDeleteCertificate);
   const adminSaveCourse = useAppStore((s) => s.adminSaveCourse);
   const adminDeleteCourse = useAppStore((s) => s.adminDeleteCourse);
   const adminSaveCategory = useAppStore((s) => s.adminSaveCategory);
@@ -122,8 +146,13 @@ export function AdminDashboardPage() {
   const adminSaveSchoolLevel = useAppStore((s) => s.adminSaveSchoolLevel);
   const adminDeleteSchoolLevel = useAppStore((s) => s.adminDeleteSchoolLevel);
   const adminUpdateUserRole = useAppStore((s) => s.adminUpdateUserRole);
+  const adminUpdateUser = useAppStore((s) => s.adminUpdateUser);
+  const adminDeleteUser = useAppStore((s) => s.adminDeleteUser);
+  const adminUpdateChild = useAppStore((s) => s.adminUpdateChild);
+  const adminDeleteChild = useAppStore((s) => s.adminDeleteChild);
   const adminSaveTrainer = useAppStore((s) => s.adminSaveTrainer);
   const adminToggleTrainerActive = useAppStore((s) => s.adminToggleTrainerActive);
+  const adminDeleteTrainer = useAppStore((s) => s.adminDeleteTrainer);
   const adminSaveSettings = useAppStore((s) => s.adminSaveSettings);
   const adminSeedFirebaseCatalog = useAppStore((s) => s.adminSeedFirebaseCatalog);
   const createEnrollmentFlow = useAppStore((s) => s.createEnrollmentFlow);
@@ -132,11 +161,19 @@ export function AdminDashboardPage() {
 
   const [tab, setTab] = useState<AdminTab>('overview');
 
+  // Inline admin login gate state
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginCode, setLoginCode] = useState('');
+  const [showGateCode, setShowGateCode] = useState(false);
+  const [gateBusy, setGateBusy] = useState(false);
+
   // Enrollments filters & quick direct enrollment
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<EnrollmentStatus | 'tous'>('tous');
   const [sortBy, setSortBy] = useState<'date_desc' | 'date_asc' | 'amount_desc' | 'child_asc'>('date_desc');
   const [selectedEnrollment, setSelectedEnrollment] = useState<Enrollment | null>(null);
+  const [editingEnrollment, setEditingEnrollment] = useState<Enrollment | null>(null);
+  const [editingSession, setEditingSession] = useState<TrainingSession | null>(null);
   const [quickEnrollDraft, setQuickEnrollDraft] = useState<{
     firstName: string;
     lastName: string;
@@ -149,16 +186,20 @@ export function AdminDashboardPage() {
   } | null>(null);
   const [quickEnrollSaving, setQuickEnrollSaving] = useState(false);
 
-  // Registered people filters
+  // Registered people filters & edit modals
   const [peopleSearch, setPeopleSearch] = useState('');
   const [peopleRoleFilter, setPeopleRoleFilter] = useState<UserRole | 'tous'>('tous');
   const [selectedPerson, setSelectedPerson] = useState<RegisteredPersonSummary | null>(null);
+  const [editingUser, setEditingUser] = useState<AppUser | null>(null);
+  const [editingChild, setEditingChild] = useState<ChildProfile | null>(null);
 
-  // Teacher application filters
+  // Teacher application filters & edit modal
   const [teacherAppFilter, setTeacherAppFilter] = useState<TeacherApplicationStatus | 'tous'>('tous');
+  const [editingTeacherApp, setEditingTeacherApp] = useState<TeacherApplication | null>(null);
 
   // Course modal state
   const [editingCourse, setEditingCourse] = useState<Partial<Course> | null>(null);
+  const [objectivesText, setObjectivesText] = useState('');
   const [programText, setProgramText] = useState('');
 
   // Category & School level modal + quick inline add states
@@ -167,14 +208,34 @@ export function AdminDashboardPage() {
   const [quickCategoryName, setQuickCategoryName] = useState('');
   const [quickLevelName, setQuickLevelName] = useState('');
 
-  // Trainer modal state
+  // Trainer & Certificate edit modals
   const [newTrainer, setNewTrainer] = useState<Partial<Trainer> | null>(null);
+  const [editingCertificate, setEditingCertificate] = useState<CertificateRecord | null>(null);
+
+  // Reusable delete confirmation state
+  const [confirmDelete, setConfirmDelete] = useState<{
+    title: string;
+    description: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   // Settings draft synced with store
   const [settingsDraft, setSettingsDraft] = useState(settings);
   useEffect(() => {
     setSettingsDraft(settings);
   }, [settings]);
+
+  // Admin credentials draft inside Settings tab
+  const [credUsername, setCredUsername] = useState(adminUsername || user?.displayName || '');
+  const [credNewLogin, setCredNewLogin] = useState('');
+  const [credConfirmLogin, setCredConfirmLogin] = useState('');
+  const [showCredLogin, setShowCredLogin] = useState(false);
+  const [credSaving, setCredSaving] = useState(false);
+
+  useEffect(() => {
+    setCredUsername(adminUsername || user?.displayName || '');
+  }, [adminUsername, user?.displayName]);
 
   const metrics = useMemo(() => computeAdminMetrics(enrollments), [enrollments]);
   const filteredEnrollments = useMemo(
@@ -196,6 +257,17 @@ export function AdminDashboardPage() {
     [registeredUsers, children, enrollments, peopleSearch, peopleRoleFilter]
   );
 
+  // Keep selectedPerson & selectedEnrollment fresh after edits/deletes
+  const currentSelectedPerson = useMemo(() => {
+    if (!selectedPerson) return null;
+    return allRegistered.find((p) => p.user.uid === selectedPerson.user.uid) || null;
+  }, [selectedPerson, allRegistered]);
+
+  const currentSelectedEnrollment = useMemo(() => {
+    if (!selectedEnrollment) return null;
+    return enrollments.find((e) => e.id === selectedEnrollment.id) || null;
+  }, [selectedEnrollment, enrollments]);
+
   const sortedLevels = useMemo(() => sortSchoolLevels(schoolLevels, false), [schoolLevels]);
 
   const pendingTeacherApps = useMemo(
@@ -210,20 +282,90 @@ export function AdminDashboardPage() {
 
   if (!user || user.role !== 'admin') {
     return (
-      <div className="max-w-xl mx-auto px-4 py-8 text-center">
-        <h1 className="font-display text-2xl font-bold text-[#1E3A8A]">
-          Dashboard Administrateur
-        </h1>
-        <p className="mt-1.5 text-sm text-slate-600">
-          Espace réservé au propriétaire de la plateforme. Connectez-vous avec un compte administrateur ou utilisez l’aperçu Admin.
-        </p>
-        <Link
-          to="/connexion"
-          className="mt-4 inline-flex items-center justify-center rounded-xl bg-[#1E3A8A] px-6 py-2.5 text-sm font-semibold text-white"
-        >
-          Se connecter
-        </Link>
-      </div>
+      <MotionPage className="max-w-md mx-auto px-4 py-8 sm:py-12">
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#1E3A8A] flex items-center justify-center mb-4">
+            <Shield className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#1E3A8A]">
+            Dashboard Administrateur
+          </h1>
+          <p className="mt-1 text-xs sm:text-sm text-slate-600">
+            Entrez votre nom d’utilisateur et votre login pour gérer la plateforme.
+          </p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setGateBusy(true);
+              await loginAdminWithCredentials(loginUsername, loginCode);
+              setGateBusy(false);
+            }}
+            className="mt-5 space-y-4"
+          >
+            <div>
+              <label htmlFor="gate-user" className="block text-sm font-medium text-slate-700 mb-1">
+                Nom d’utilisateur
+              </label>
+              <div className="relative">
+                <User
+                  className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  id="gate-user"
+                  required
+                  type="text"
+                  autoComplete="username"
+                  value={loginUsername}
+                  onChange={(e) => setLoginUsername(e.target.value)}
+                  placeholder="Nom d’utilisateur"
+                  className="w-full rounded-xl border border-slate-200 pl-10 pr-4 py-2.5 text-sm focus:border-[#1E3A8A] focus:outline-none min-h-[44px]"
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="gate-code" className="block text-sm font-medium text-slate-700 mb-1">
+                Login
+              </label>
+              <div className="relative">
+                <Lock
+                  className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  id="gate-code"
+                  required
+                  type={showGateCode ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={loginCode}
+                  onChange={(e) => setLoginCode(e.target.value)}
+                  placeholder="•••••"
+                  className="w-full rounded-xl border border-slate-200 pl-10 pr-11 py-2.5 text-sm focus:border-[#1E3A8A] focus:outline-none min-h-[44px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowGateCode((prev) => !prev)}
+                  aria-label={showGateCode ? 'Masquer le login' : 'Afficher le login'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                >
+                  {showGateCode ? (
+                    <EyeOff className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={gateBusy}
+              className="btn-pro w-full rounded-xl bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-60 py-3 text-sm font-semibold text-white min-h-[46px]"
+            >
+              {gateBusy ? 'Vérification...' : 'Se connecter'}
+            </button>
+          </form>
+        </div>
+      </MotionPage>
     );
   }
 
@@ -256,6 +398,7 @@ export function AdminDashboardPage() {
           createdAt: new Date().toISOString(),
         };
     setEditingCourse(target);
+    setObjectivesText((target.objectives ?? []).join('\n'));
     setProgramText((target.program ?? []).join('\n'));
   };
 
@@ -329,12 +472,9 @@ export function AdminDashboardPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           {isDemoMode && (
-            <Link
-              to="/connexion"
-              className="rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-900 min-h-[38px] inline-flex items-center"
-            >
-              Aperçu local · Se connecter en temps réel
-            </Link>
+            <span className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 min-h-[38px] inline-flex items-center">
+              Aperçu local
+            </span>
           )}
           {isLiveFirebase && (
             <button
@@ -700,14 +840,40 @@ export function AdminDashboardPage() {
                         </p>
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedPerson(entry)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                        >
-                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Profil</span>
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPerson(entry)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Profil</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Modifier ${entry.user.displayName}`}
+                            onClick={() => setEditingUser({ ...entry.user })}
+                            className="rounded-lg border border-slate-200 p-1.5 text-slate-700 hover:bg-slate-100"
+                          >
+                            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Supprimer ${entry.user.displayName}`}
+                            onClick={() =>
+                              setConfirmDelete({
+                                title: 'Supprimer cet utilisateur ?',
+                                description: `Voulez-vous supprimer définitivement "${entry.user.displayName}" (${entry.user.email}) ?`,
+                                onConfirm: async () => {
+                                  await adminDeleteUser(entry.user.uid);
+                                },
+                              })
+                            }
+                            className="rounded-lg border border-red-200 p-1.5 text-red-700 hover:bg-red-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -872,15 +1038,41 @@ export function AdminDashboardPage() {
                       {formatCurrency(enr.amount, settings.currency)}
                     </td>
                     <td className="py-3.5 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedEnrollment(enr)}
-                        aria-label={`Voir la fiche de ${enr.childName}`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                      >
-                        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Fiche</span>
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedEnrollment(enr)}
+                          aria-label={`Voir la fiche de ${enr.childName}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                        >
+                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Fiche</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Modifier l’inscription de ${enr.childName}`}
+                          onClick={() => setEditingEnrollment({ ...enr })}
+                          className="rounded-lg border border-slate-200 p-1.5 text-slate-700 hover:bg-slate-100"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Supprimer l’inscription de ${enr.childName}`}
+                          onClick={() =>
+                            setConfirmDelete({
+                              title: 'Supprimer cette inscription ?',
+                              description: `L’inscription de "${enr.childName}" (${enr.courseTitle}) et ses séances associées seront supprimées.`,
+                              onConfirm: async () => {
+                                await adminDeleteEnrollment(enr.id);
+                              },
+                            })
+                          }
+                          className="rounded-lg border border-red-200 p-1.5 text-red-700 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1030,15 +1222,15 @@ export function AdminDashboardPage() {
                         <span>Appeler</span>
                       </a>
 
-                      <div className="ml-auto flex items-center gap-2">
+                      <div className="ml-auto flex flex-wrap items-center gap-1.5">
                         {app.status !== 'acceptee' && (
                           <button
                             type="button"
                             onClick={() => void adminAcceptTeacherApplication(app.id)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] hover:bg-blue-900 px-3.5 py-2 text-xs font-semibold text-white transition-colors min-h-[38px]"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] hover:bg-blue-900 px-3 py-2 text-xs font-semibold text-white transition-colors min-h-[38px]"
                           >
                             <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Accepter la demande</span>
+                            <span>Accepter</span>
                           </button>
                         )}
                         {app.status === 'en_attente' && (
@@ -1051,6 +1243,30 @@ export function AdminDashboardPage() {
                             <span>Refuser</span>
                           </button>
                         )}
+                        <button
+                          type="button"
+                          aria-label={`Modifier candidature de ${app.fullName}`}
+                          onClick={() => setEditingTeacherApp({ ...app })}
+                          className="rounded-xl border border-slate-200 p-2 text-slate-700 hover:bg-slate-50 min-h-[38px]"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Supprimer candidature de ${app.fullName}`}
+                          onClick={() =>
+                            setConfirmDelete({
+                              title: 'Supprimer cette candidature ?',
+                              description: `La candidature de "${app.fullName}" sera définitivement supprimée.`,
+                              onConfirm: async () => {
+                                await adminDeleteTeacherApplication(app.id);
+                              },
+                            })
+                          }
+                          className="rounded-xl border border-red-200 p-2 text-red-700 hover:bg-red-50 min-h-[38px]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
                       </div>
                     </div>
                   </article>
@@ -1136,7 +1352,15 @@ export function AdminDashboardPage() {
                   <button
                     type="button"
                     aria-label={`Supprimer ${course.title}`}
-                    onClick={() => void adminDeleteCourse(course.id)}
+                    onClick={() =>
+                      setConfirmDelete({
+                        title: 'Supprimer cette formation ?',
+                        description: `Voulez-vous supprimer définitivement la formation "${course.title}" du catalogue ?`,
+                        onConfirm: async () => {
+                          await adminDeleteCourse(course.id);
+                        },
+                      })
+                    }
                     className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
                   >
                     <Trash2 className="w-4 h-4" aria-hidden="true" />
@@ -1244,7 +1468,15 @@ export function AdminDashboardPage() {
                       <button
                         type="button"
                         aria-label={`Supprimer catégorie ${cat.name}`}
-                        onClick={() => void adminDeleteCategory(cat.id)}
+                        onClick={() =>
+                          setConfirmDelete({
+                            title: 'Supprimer cette catégorie ?',
+                            description: `La catégorie "${cat.name}" sera supprimée.`,
+                            onConfirm: async () => {
+                              await adminDeleteCategory(cat.id);
+                            },
+                          })
+                        }
                         className="rounded-lg border border-red-200 p-2 text-red-700 hover:bg-red-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1344,7 +1576,15 @@ export function AdminDashboardPage() {
                     <button
                       type="button"
                       aria-label={`Supprimer classe ${lvl.name}`}
-                      onClick={() => void adminDeleteSchoolLevel(lvl.id)}
+                      onClick={() =>
+                        setConfirmDelete({
+                          title: 'Supprimer cette classe ?',
+                          description: `La classe "${lvl.name}" sera supprimée.`,
+                          onConfirm: async () => {
+                            await adminDeleteSchoolLevel(lvl.id);
+                          },
+                        })
+                      }
                       className="rounded-lg border border-red-200 p-2 text-red-700 hover:bg-red-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1408,6 +1648,22 @@ export function AdminDashboardPage() {
                       >
                         {t.active ? 'Actif' : 'Inactif'}
                       </button>
+                      <button
+                        type="button"
+                        aria-label={`Supprimer formateur ${t.fullName}`}
+                        onClick={() =>
+                          setConfirmDelete({
+                            title: 'Supprimer ce formateur ?',
+                            description: `Voulez-vous supprimer définitivement le formateur "${t.fullName}" ?`,
+                            onConfirm: async () => {
+                              await adminDeleteTrainer(t.id);
+                            },
+                          })
+                        }
+                        className="rounded-lg border border-red-200 p-1.5 text-red-700 hover:bg-red-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
                     </div>
                   </div>
                   <div className="text-xs text-slate-600 space-y-1">
@@ -1456,7 +1712,7 @@ export function AdminDashboardPage() {
                       Délivré le {cert.issuedAtLabel} · Formateur : {cert.trainerName}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() =>
@@ -1473,6 +1729,30 @@ export function AdminDashboardPage() {
                     >
                       Page publique
                     </Link>
+                    <button
+                      type="button"
+                      aria-label={`Modifier certificat ${cert.certificateNumber}`}
+                      onClick={() => setEditingCertificate({ ...cert })}
+                      className="rounded-xl border border-slate-200 p-2 text-slate-700 hover:bg-slate-50"
+                    >
+                      <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Supprimer certificat ${cert.certificateNumber}`}
+                      onClick={() =>
+                        setConfirmDelete({
+                          title: 'Supprimer ce certificat ?',
+                          description: `Le certificat "${cert.certificateNumber}" (${cert.childName}) sera définitivement supprimé.`,
+                          onConfirm: async () => {
+                            await adminDeleteCertificate(cert.certificateNumber);
+                          },
+                        })
+                      }
+                      className="rounded-xl border border-red-200 p-2 text-red-700 hover:bg-red-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
                   </div>
                 </div>
               ))}
@@ -1772,80 +2052,233 @@ export function AdminDashboardPage() {
         </form>
       )}
 
+      {/* TAB 8B: ADMIN ACCESS CREDENTIALS SECTION IN SETTINGS */}
+      {tab === 'settings' && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (credNewLogin && credNewLogin !== credConfirmLogin) {
+              addToast('error', 'Les deux saisies du nouveau login ne correspondent pas.');
+              return;
+            }
+            if (!credUsername.trim() && !credNewLogin.trim()) {
+              addToast('error', 'Veuillez modifier le nom d’utilisateur ou le login.');
+              return;
+            }
+            setCredSaving(true);
+            const ok = await adminUpdateCredentials({
+              newUsername: credUsername.trim(),
+              ...(credNewLogin.trim() ? { newLogin: credNewLogin.trim() } : {}),
+            });
+            setCredSaving(false);
+            if (ok) {
+              setCredNewLogin('');
+              setCredConfirmLogin('');
+            }
+          }}
+          className="mt-4 max-w-4xl rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4"
+        >
+          <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
+            <span className="w-9 h-9 rounded-xl bg-blue-50 text-[#1E3A8A] flex items-center justify-center shrink-0">
+              <KeyRound className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h3 className="font-display text-base sm:text-lg font-bold text-[#1E3A8A]">
+                4. Accès Administrateur (Nom d’utilisateur & Login)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Modifiez ici le nom d’utilisateur et le code login utilisés pour accéder au tableau de bord.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label htmlFor="cred-username" className="block text-xs font-medium text-slate-600 mb-1">
+                Nom d’utilisateur
+              </label>
+              <input
+                id="cred-username"
+                required
+                minLength={2}
+                maxLength={60}
+                type="text"
+                value={credUsername}
+                onChange={(e) => setCredUsername(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm min-h-[44px]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="cred-login" className="block text-xs font-medium text-slate-600 mb-1">
+                Nouveau login (laisser vide pour conserver)
+              </label>
+              <div className="relative">
+                <input
+                  id="cred-login"
+                  type={showCredLogin ? 'text' : 'password'}
+                  minLength={4}
+                  maxLength={120}
+                  value={credNewLogin}
+                  onChange={(e) => setCredNewLogin(e.target.value)}
+                  placeholder="•••••"
+                  className="w-full rounded-xl border border-slate-200 pl-3.5 pr-10 py-2.5 text-sm min-h-[44px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCredLogin((prev) => !prev)}
+                  aria-label={showCredLogin ? 'Masquer le login' : 'Afficher le login'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600"
+                >
+                  {showCredLogin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="cred-login-confirm" className="block text-xs font-medium text-slate-600 mb-1">
+                Confirmer le nouveau login
+              </label>
+              <input
+                id="cred-login-confirm"
+                type={showCredLogin ? 'text' : 'password'}
+                minLength={4}
+                maxLength={120}
+                value={credConfirmLogin}
+                onChange={(e) => setCredConfirmLogin(e.target.value)}
+                placeholder="•••••"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm min-h-[44px]"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={credSaving || !adminToken}
+            className="rounded-xl bg-[#F97316] hover:bg-orange-600 disabled:opacity-50 px-6 py-3 text-sm font-semibold text-white min-h-[44px]"
+          >
+            {credSaving ? 'Mise à jour...' : 'Mettre à jour les identifiants'}
+          </button>
+          {!adminToken && (
+            <p className="text-xs text-amber-700">
+              Connectez-vous avec votre nom d’utilisateur et login pour modifier ces identifiants.
+            </p>
+          )}
+        </form>
+      )}
+
       </motion.div>
 
       {/* PERSON PROFILE MODAL */}
       <MotionModal
-        open={Boolean(selectedPerson)}
+        open={Boolean(currentSelectedPerson)}
         onClose={() => setSelectedPerson(null)}
         labelledBy="person-modal-title"
         maxWidthClass="max-w-xl"
       >
-        {selectedPerson && (
+        {currentSelectedPerson && (
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold text-[#F97316]">
-                  {ROLE_LABELS[selectedPerson.user.role]}
+                  {ROLE_LABELS[currentSelectedPerson.user.role]}
                 </p>
                 <h2 id="person-modal-title" className="font-display text-xl font-bold text-[#1E3A8A]">
-                  {selectedPerson.user.displayName}
+                  {currentSelectedPerson.user.displayName}
                 </h2>
               </div>
-              <button
-                type="button"
-                aria-label="Fermer la fiche personne"
-                onClick={() => setSelectedPerson(null)}
-                className="p-2 rounded-lg hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setEditingUser({ ...currentSelectedPerson.user })}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Modifier</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Fermer la fiche personne"
+                  onClick={() => setSelectedPerson(null)}
+                  className="p-2 rounded-lg hover:bg-slate-100"
+                >
+                  <X className="w-5 h-5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             <dl className="divide-y divide-slate-100 text-sm">
               <div className="py-2 flex justify-between gap-3">
                 <dt className="text-slate-500">Email</dt>
-                <dd className="font-medium text-slate-900">{selectedPerson.user.email}</dd>
+                <dd className="font-medium text-slate-900">{currentSelectedPerson.user.email}</dd>
               </div>
               <div className="py-2 flex justify-between gap-3">
                 <dt className="text-slate-500">Téléphone</dt>
                 <dd className="font-medium text-slate-900">
-                  {selectedPerson.user.phone || selectedPerson.enrollments[0]?.phone || '—'}
+                  {currentSelectedPerson.user.phone || currentSelectedPerson.enrollments[0]?.phone || '—'}
                 </dd>
               </div>
               <div className="py-2 flex justify-between gap-3">
                 <dt className="text-slate-500">Adresse</dt>
                 <dd className="font-medium text-slate-900 text-right">
-                  {selectedPerson.user.address || selectedPerson.enrollments[0]?.address || '—'}
+                  {currentSelectedPerson.user.address || currentSelectedPerson.enrollments[0]?.address || '—'}
                 </dd>
               </div>
               <div className="py-2 flex justify-between gap-3">
                 <dt className="text-slate-500">Date d’inscription</dt>
                 <dd className="font-medium text-slate-900 tabular-nums">
-                  {selectedPerson.user.createdAt.slice(0, 10)}
+                  {currentSelectedPerson.user.createdAt.slice(0, 10)}
                 </dd>
               </div>
             </dl>
 
             <div>
               <h3 className="text-xs font-bold text-slate-700 mb-2">
-                Enfants associés ({selectedPerson.children.length})
+                Enfants / Apprenants associés ({currentSelectedPerson.children.length})
               </h3>
-              {selectedPerson.children.length === 0 ? (
+              {currentSelectedPerson.children.length === 0 ? (
                 <p className="text-xs text-slate-500">Aucun enfant enregistré.</p>
               ) : (
                 <div className="space-y-2">
-                  {selectedPerson.children.map((ch) => (
+                  {currentSelectedPerson.children.map((ch) => (
                     <div
                       key={ch.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs flex justify-between"
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs flex items-center justify-between gap-2"
                     >
-                      <span className="font-semibold text-slate-900">
-                        {ch.firstName} {ch.lastName}
-                      </span>
-                      <span className="text-slate-600">
-                        Classe : {ch.schoolLevel} · Né(e) le {ch.birthDate}
-                      </span>
+                      <div>
+                        <span className="font-semibold text-slate-900">
+                          {ch.firstName} {ch.lastName}
+                        </span>
+                        <span className="text-slate-600 ml-2">
+                          · {ch.schoolLevel} · Né(e) le {ch.birthDate}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          aria-label={`Modifier ${ch.firstName} ${ch.lastName}`}
+                          onClick={() => setEditingChild({ ...ch })}
+                          className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100"
+                        >
+                          <Pencil className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Supprimer ${ch.firstName} ${ch.lastName}`}
+                          onClick={() =>
+                            setConfirmDelete({
+                              title: 'Supprimer cet apprenant ?',
+                              description: `Supprimer "${ch.firstName} ${ch.lastName}" de la fiche ?`,
+                              onConfirm: async () => {
+                                await adminDeleteChild(ch.id);
+                              },
+                            })
+                          }
+                          className="rounded-lg border border-red-200 bg-white p-1.5 text-red-700 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1854,13 +2287,13 @@ export function AdminDashboardPage() {
 
             <div>
               <h3 className="text-xs font-bold text-slate-700 mb-2">
-                Formations inscrites ({selectedPerson.enrollments.length})
+                Formations inscrites ({currentSelectedPerson.enrollments.length})
               </h3>
-              {selectedPerson.enrollments.length === 0 ? (
+              {currentSelectedPerson.enrollments.length === 0 ? (
                 <p className="text-xs text-slate-500">Aucune inscription à une formation.</p>
               ) : (
                 <div className="space-y-2">
-                  {selectedPerson.enrollments.map((enr) => (
+                  {currentSelectedPerson.enrollments.map((enr) => (
                     <div
                       key={enr.id}
                       className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs flex items-center justify-between gap-2"
@@ -1897,76 +2330,144 @@ export function AdminDashboardPage() {
 
       {/* DETAIL MODAL FOR ENROLLMENT */}
       <MotionModal
-        open={Boolean(selectedEnrollment)}
+        open={Boolean(currentSelectedEnrollment)}
         onClose={() => setSelectedEnrollment(null)}
         labelledBy="detail-modal-title"
         maxWidthClass="max-w-lg"
       >
-        {selectedEnrollment && (
+        {currentSelectedEnrollment && (
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 id="detail-modal-title" className="font-display text-xl font-bold text-[#1E3A8A]">
-                  Fiche complète — {selectedEnrollment.childName}
+                  Fiche complète — {currentSelectedEnrollment.childName}
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">{selectedEnrollment.courseTitle}</p>
+                <p className="text-xs text-slate-500 mt-0.5">{currentSelectedEnrollment.courseTitle}</p>
               </div>
-              <button
-                type="button"
-                aria-label="Fermer la fiche"
-                onClick={() => setSelectedEnrollment(null)}
-                className="p-2 rounded-lg hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setEditingEnrollment({ ...currentSelectedEnrollment })}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Modifier</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Fermer la fiche"
+                  onClick={() => setSelectedEnrollment(null)}
+                  className="p-2 rounded-lg hover:bg-slate-100"
+                >
+                  <X className="w-5 h-5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center gap-3">
-              <EnrollmentStatusLabel status={selectedEnrollment.status} />
-              <PaymentStatusLabel status={selectedEnrollment.paymentStatus} />
+              <EnrollmentStatusLabel status={currentSelectedEnrollment.status} />
+              <PaymentStatusLabel status={currentSelectedEnrollment.paymentStatus} />
             </div>
 
             <dl className="divide-y divide-slate-100 text-sm">
               <div className="py-2.5 flex justify-between gap-3">
                 <dt className="text-slate-500">Parent</dt>
-                <dd className="font-medium text-slate-900">{selectedEnrollment.parentName}</dd>
+                <dd className="font-medium text-slate-900">{currentSelectedEnrollment.parentName}</dd>
               </div>
               <div className="py-2.5 flex justify-between gap-3">
                 <dt className="text-slate-500">Email / Tél</dt>
                 <dd className="font-medium text-slate-900 text-right">
-                  {selectedEnrollment.parentEmail} · {selectedEnrollment.phone}
+                  {currentSelectedEnrollment.parentEmail} · {currentSelectedEnrollment.phone}
                 </dd>
               </div>
               <div className="py-2.5 flex justify-between gap-3">
                 <dt className="text-slate-500">Adresse</dt>
-                <dd className="font-medium text-slate-900 text-right">{selectedEnrollment.address}</dd>
+                <dd className="font-medium text-slate-900 text-right">{currentSelectedEnrollment.address}</dd>
               </div>
               <div className="py-2.5 flex justify-between gap-3">
                 <dt className="text-slate-500">Horaires</dt>
                 <dd className="font-medium text-slate-900 text-right">
-                  {selectedEnrollment.preferredSchedule}
+                  {currentSelectedEnrollment.preferredSchedule}
                 </dd>
               </div>
               <div className="py-2.5 flex justify-between gap-3">
                 <dt className="text-slate-500">Paiement</dt>
                 <dd className="font-medium text-slate-900 text-right">
-                  {getPaymentMethodLabel(selectedEnrollment.paymentMethod)}
+                  {getPaymentMethodLabel(currentSelectedEnrollment.paymentMethod)}
                 </dd>
               </div>
               <div className="py-2.5 flex justify-between gap-3">
                 <dt className="text-slate-500">Formateur</dt>
                 <dd className="font-semibold text-[#1E3A8A]">
-                  {selectedEnrollment.trainerName || 'Non assigné'}
+                  {currentSelectedEnrollment.trainerName || 'Non assigné'}
                 </dd>
               </div>
             </dl>
 
+            {/* Associated Training Sessions with Edit / Delete */}
+            {(() => {
+              const enrSessions = sessions.filter(
+                (s) => s.enrollmentId === currentSelectedEnrollment.id
+              );
+              if (enrSessions.length === 0) return null;
+              return (
+                <div>
+                  <h3 className="text-xs font-bold text-slate-700 mb-2">
+                    Séances enregistrées ({enrSessions.length})
+                  </h3>
+                  <div className="space-y-2 max-h-44 overflow-y-auto">
+                    {enrSessions.map((sess) => (
+                      <div
+                        key={sess.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900">
+                            Séance {sess.sessionNumber} · {sess.scheduledDate} ({sess.status})
+                          </p>
+                          {sess.summary && (
+                            <p className="text-slate-600 truncate">{sess.summary}</p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            aria-label={`Modifier séance ${sess.sessionNumber}`}
+                            onClick={() => setEditingSession({ ...sess })}
+                            className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-100"
+                          >
+                            <Pencil className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Supprimer séance ${sess.sessionNumber}`}
+                            onClick={() =>
+                              setConfirmDelete({
+                                title: 'Supprimer cette séance ?',
+                                description: `La séance ${sess.sessionNumber} du ${sess.scheduledDate} sera supprimée.`,
+                                onConfirm: async () => {
+                                  await adminDeleteSession(sess.id);
+                                },
+                              })
+                            }
+                            className="rounded-lg border border-red-200 bg-white p-1.5 text-red-700 hover:bg-red-50"
+                          >
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-slate-100">
-              {selectedEnrollment.status !== 'terminee' && (
+              {currentSelectedEnrollment.status !== 'terminee' && (
                 <button
                   type="button"
                   onClick={async () => {
-                    await adminGenerateCertificate(selectedEnrollment.id);
+                    await adminGenerateCertificate(currentSelectedEnrollment.id);
                     setSelectedEnrollment(null);
                   }}
                   className="rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-semibold text-white"
@@ -2010,10 +2511,10 @@ export function AdminDashboardPage() {
                 .split('\n')
                 .map((s) => s.trim())
                 .filter(Boolean);
-              const existingObjectives =
-                editingCourse.objectives && editingCourse.objectives.length > 0
-                  ? editingCourse.objectives
-                  : ['Maîtriser les bases pratiques à domicile', 'Réaliser des exercices et un projet final'];
+              const objectives = objectivesText
+                .split('\n')
+                .map((s) => s.trim())
+                .filter(Boolean);
 
               const ok = await adminSaveCourse({
                 ...(editingCourse as Course),
@@ -2023,7 +2524,10 @@ export function AdminDashboardPage() {
                 ageRange: ageLabel,
                 shortDescription,
                 description: fullDescription,
-                objectives: existingObjectives,
+                objectives:
+                  objectives.length > 0
+                    ? objectives
+                    : ['Maîtriser les bases pratiques à domicile', 'Réaliser un projet final'],
                 program: program.length > 0 ? program : ['Séances 1-8 : Programme complet'],
                 active: editingCourse.active ?? true,
               });
@@ -2216,6 +2720,19 @@ export function AdminDashboardPage() {
                   setEditingCourse({ ...editingCourse, description: e.target.value })
                 }
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="course-obj" className="block text-xs font-medium text-slate-600 mb-1">
+                Objectifs pédagogiques (1 objectif par ligne)
+              </label>
+              <textarea
+                id="course-obj"
+                rows={2}
+                value={objectivesText}
+                onChange={(e) => setObjectivesText(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-xs"
               />
             </div>
 
@@ -2512,6 +3029,15 @@ export function AdminDashboardPage() {
                 </select>
               </div>
             )}
+            <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={newTrainer.active ?? true}
+                onChange={(e) => setNewTrainer({ ...newTrainer, active: e.target.checked })}
+                className="accent-[#1E3A8A] w-4 h-4"
+              />
+              <span>Formateur actif</span>
+            </label>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -2765,6 +3291,1042 @@ export function AdminDashboardPage() {
               </button>
             </div>
           </form>
+        )}
+      </MotionModal>
+
+      {/* EDIT USER MODAL */}
+      <MotionModal
+        open={Boolean(editingUser)}
+        onClose={() => setEditingUser(null)}
+        labelledBy="edit-user-title"
+        maxWidthClass="max-w-md"
+      >
+        {editingUser && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const ok = await adminUpdateUser(editingUser.uid, {
+                displayName: editingUser.displayName,
+                email: editingUser.email,
+                phone: editingUser.phone,
+                address: editingUser.address,
+                role: editingUser.role,
+              });
+              if (ok) setEditingUser(null);
+            }}
+            className="space-y-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="edit-user-title" className="font-display text-lg font-bold text-[#1E3A8A]">
+                Modifier la personne inscrite
+              </h2>
+              <button
+                type="button"
+                aria-label="Fermer"
+                onClick={() => setEditingUser(null)}
+                className="p-2 rounded-lg hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Nom complet</label>
+              <input
+                required
+                minLength={2}
+                maxLength={120}
+                type="text"
+                value={editingUser.displayName}
+                onChange={(e) => setEditingUser({ ...editingUser, displayName: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Email</label>
+              <input
+                required
+                type="email"
+                maxLength={200}
+                value={editingUser.email}
+                onChange={(e) => setEditingUser({ ...editingUser, email: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Téléphone</label>
+                <input
+                  type="text"
+                  maxLength={30}
+                  value={editingUser.phone || ''}
+                  onChange={(e) => setEditingUser({ ...editingUser, phone: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Rôle</label>
+                <select
+                  value={editingUser.role}
+                  onChange={(e) => setEditingUser({ ...editingUser, role: e.target.value as UserRole })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
+                >
+                  <option value="parent">Parent</option>
+                  <option value="formateur">Formateur</option>
+                  <option value="admin">Administrateur</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Adresse</label>
+              <input
+                type="text"
+                maxLength={250}
+                value={editingUser.address || ''}
+                onChange={(e) => setEditingUser({ ...editingUser, address: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-[#1E3A8A] px-5 py-2 text-sm font-semibold text-white"
+              >
+                Enregistrer
+              </button>
+            </div>
+          </form>
+        )}
+      </MotionModal>
+
+      {/* EDIT CHILD MODAL */}
+      <MotionModal
+        open={Boolean(editingChild)}
+        onClose={() => setEditingChild(null)}
+        labelledBy="edit-child-title"
+        maxWidthClass="max-w-md"
+      >
+        {editingChild && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const ok = await adminUpdateChild(editingChild.id, {
+                firstName: editingChild.firstName,
+                lastName: editingChild.lastName,
+                birthDate: editingChild.birthDate,
+                schoolLevel: editingChild.schoolLevel,
+              });
+              if (ok) setEditingChild(null);
+            }}
+            className="space-y-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="edit-child-title" className="font-display text-lg font-bold text-[#1E3A8A]">
+                Modifier l’élève / apprenant
+              </h2>
+              <button
+                type="button"
+                aria-label="Fermer"
+                onClick={() => setEditingChild(null)}
+                className="p-2 rounded-lg hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Prénom</label>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  type="text"
+                  value={editingChild.firstName}
+                  onChange={(e) => setEditingChild({ ...editingChild, firstName: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Nom</label>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  type="text"
+                  value={editingChild.lastName}
+                  onChange={(e) => setEditingChild({ ...editingChild, lastName: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Date de naissance</label>
+                <input
+                  required
+                  maxLength={20}
+                  type="text"
+                  value={editingChild.birthDate}
+                  onChange={(e) => setEditingChild({ ...editingChild, birthDate: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Classe / Niveau</label>
+                <input
+                  required
+                  maxLength={60}
+                  type="text"
+                  value={editingChild.schoolLevel}
+                  onChange={(e) => setEditingChild({ ...editingChild, schoolLevel: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setEditingChild(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-[#1E3A8A] px-5 py-2 text-sm font-semibold text-white"
+              >
+                Enregistrer
+              </button>
+            </div>
+          </form>
+        )}
+      </MotionModal>
+
+      {/* EDIT ENROLLMENT MODAL */}
+      <MotionModal
+        open={Boolean(editingEnrollment)}
+        onClose={() => setEditingEnrollment(null)}
+        labelledBy="edit-enr-title"
+        maxWidthClass="max-w-2xl"
+      >
+        {editingEnrollment && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const matchedTrainer = trainers.find((t) => t.id === editingEnrollment.trainerId);
+              const matchedCourse = courses.find((c) => c.id === editingEnrollment.courseId);
+              const ok = await adminEditEnrollment(editingEnrollment.id, {
+                childName: editingEnrollment.childName,
+                parentName: editingEnrollment.parentName,
+                parentEmail: editingEnrollment.parentEmail,
+                phone: editingEnrollment.phone,
+                address: editingEnrollment.address,
+                preferredSchedule: editingEnrollment.preferredSchedule,
+                courseId: editingEnrollment.courseId,
+                courseTitle: matchedCourse?.title || editingEnrollment.courseTitle,
+                amount: Number(editingEnrollment.amount),
+                status: editingEnrollment.status,
+                paymentStatus: editingEnrollment.paymentStatus,
+                paymentMethod: editingEnrollment.paymentMethod,
+                trainerId: editingEnrollment.trainerId || undefined,
+                trainerUserId: matchedTrainer?.userId || matchedTrainer?.id || undefined,
+                trainerName: matchedTrainer?.fullName || undefined,
+                completedSessions: Number(editingEnrollment.completedSessions),
+                totalSessions: Number(editingEnrollment.totalSessions),
+                progressPercent: Number(editingEnrollment.progressPercent),
+                trainerNotes: editingEnrollment.trainerNotes || '',
+              });
+              if (ok) setEditingEnrollment(null);
+            }}
+            className="space-y-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="edit-enr-title" className="font-display text-lg font-bold text-[#1E3A8A]">
+                Modifier l’inscription
+              </h2>
+              <button
+                type="button"
+                aria-label="Fermer"
+                onClick={() => setEditingEnrollment(null)}
+                className="p-2 rounded-lg hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Nom de l’élève</label>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={160}
+                  type="text"
+                  value={editingEnrollment.childName}
+                  onChange={(e) =>
+                    setEditingEnrollment({ ...editingEnrollment, childName: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Nom du parent / demandeur</label>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  type="text"
+                  value={editingEnrollment.parentName}
+                  onChange={(e) =>
+                    setEditingEnrollment({ ...editingEnrollment, parentName: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Email</label>
+                <input
+                  required
+                  type="email"
+                  maxLength={200}
+                  value={editingEnrollment.parentEmail}
+                  onChange={(e) =>
+                    setEditingEnrollment({ ...editingEnrollment, parentEmail: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Téléphone</label>
+                <input
+                  required
+                  minLength={6}
+                  maxLength={30}
+                  type="text"
+                  value={editingEnrollment.phone}
+                  onChange={(e) =>
+                    setEditingEnrollment({ ...editingEnrollment, phone: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Formation</label>
+                <select
+                  value={editingEnrollment.courseId}
+                  onChange={(e) => {
+                    const c = courses.find((x) => x.id === e.target.value);
+                    setEditingEnrollment({
+                      ...editingEnrollment,
+                      courseId: e.target.value,
+                      courseTitle: c?.title || editingEnrollment.courseTitle,
+                    });
+                  }}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
+                >
+                  {courses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title}
+                    </option>
+                  ))}
+                  {!courses.some((c) => c.id === editingEnrollment.courseId) && (
+                    <option value={editingEnrollment.courseId}>{editingEnrollment.courseTitle}</option>
+                  )}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Formateur assigné</label>
+                <select
+                  value={editingEnrollment.trainerId || ''}
+                  onChange={(e) =>
+                    setEditingEnrollment({ ...editingEnrollment, trainerId: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
+                >
+                  <option value="">Non assigné</option>
+                  {trainers.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.fullName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Adresse</label>
+                <input
+                  required
+                  minLength={5}
+                  maxLength={300}
+                  type="text"
+                  value={editingEnrollment.address}
+                  onChange={(e) =>
+                    setEditingEnrollment({ ...editingEnrollment, address: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Horaires préférés</label>
+                <input
+                  required
+                  minLength={3}
+                  maxLength={200}
+                  type="text"
+                  value={editingEnrollment.preferredSchedule}
+                  onChange={(e) =>
+                    setEditingEnrollment({
+                      ...editingEnrollment,
+                      preferredSchedule: e.target.value,
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Statut</label>
+                <select
+                  value={editingEnrollment.status}
+                  onChange={(e) =>
+                    setEditingEnrollment({
+                      ...editingEnrollment,
+                      status: e.target.value as EnrollmentStatus,
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
+                >
+                  <option value="en_attente">En attente</option>
+                  <option value="confirmee">Confirmée</option>
+                  <option value="en_cours">En cours</option>
+                  <option value="terminee">Terminée</option>
+                  <option value="refusee">Refusée</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Paiement</label>
+                <select
+                  value={editingEnrollment.paymentStatus}
+                  onChange={(e) =>
+                    setEditingEnrollment({
+                      ...editingEnrollment,
+                      paymentStatus: e.target.value as PaymentStatus,
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
+                >
+                  <option value="en_attente">En attente</option>
+                  <option value="paye">Payé</option>
+                  <option value="echoue">Échoué</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Méthode</label>
+                <select
+                  value={editingEnrollment.paymentMethod}
+                  onChange={(e) =>
+                    setEditingEnrollment({
+                      ...editingEnrollment,
+                      paymentMethod: e.target.value as PaymentMethod,
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
+                >
+                  <option value="especes">Espèces</option>
+                  <option value="mobile_money">Mobile Money</option>
+                  <option value="carte">Carte</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Montant ({settings.currency})
+                </label>
+                <input
+                  required
+                  type="number"
+                  min={0}
+                  max={10000000}
+                  value={editingEnrollment.amount}
+                  onChange={(e) =>
+                    setEditingEnrollment({
+                      ...editingEnrollment,
+                      amount: Number(e.target.value),
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Séances faites</label>
+                <input
+                  required
+                  type="number"
+                  min={0}
+                  max={200}
+                  value={editingEnrollment.completedSessions}
+                  onChange={(e) =>
+                    setEditingEnrollment({
+                      ...editingEnrollment,
+                      completedSessions: Number(e.target.value),
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Total séances</label>
+                <input
+                  required
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={editingEnrollment.totalSessions}
+                  onChange={(e) =>
+                    setEditingEnrollment({
+                      ...editingEnrollment,
+                      totalSessions: Number(e.target.value),
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Progression (%)</label>
+                <input
+                  required
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={editingEnrollment.progressPercent}
+                  onChange={(e) =>
+                    setEditingEnrollment({
+                      ...editingEnrollment,
+                      progressPercent: Number(e.target.value),
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Notes formateur</label>
+              <textarea
+                rows={2}
+                maxLength={1000}
+                value={editingEnrollment.trainerNotes || ''}
+                onChange={(e) =>
+                  setEditingEnrollment({ ...editingEnrollment, trainerNotes: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setEditingEnrollment(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-[#1E3A8A] px-5 py-2 text-sm font-semibold text-white"
+              >
+                Enregistrer
+              </button>
+            </div>
+          </form>
+        )}
+      </MotionModal>
+
+      {/* EDIT SESSION MODAL */}
+      <MotionModal
+        open={Boolean(editingSession)}
+        onClose={() => setEditingSession(null)}
+        labelledBy="edit-session-title"
+        maxWidthClass="max-w-md"
+      >
+        {editingSession && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const ok = await adminUpdateSession(editingSession.id, {
+                sessionNumber: editingSession.sessionNumber,
+                scheduledDate: editingSession.scheduledDate,
+                status: editingSession.status,
+                summary: editingSession.summary || '',
+              });
+              if (ok) setEditingSession(null);
+            }}
+            className="space-y-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="edit-session-title" className="font-display text-lg font-bold text-[#1E3A8A]">
+                Modifier la séance
+              </h2>
+              <button
+                type="button"
+                aria-label="Fermer"
+                onClick={() => setEditingSession(null)}
+                className="p-2 rounded-lg hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">N° Séance</label>
+                <input
+                  required
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={editingSession.sessionNumber}
+                  onChange={(e) =>
+                    setEditingSession({
+                      ...editingSession,
+                      sessionNumber: Number(e.target.value),
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Statut</label>
+                <select
+                  value={editingSession.status}
+                  onChange={(e) =>
+                    setEditingSession({
+                      ...editingSession,
+                      status: e.target.value as SessionStatus,
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
+                >
+                  <option value="planifiee">Planifiée</option>
+                  <option value="effectuee">Effectuée</option>
+                  <option value="annulee">Annulée</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Date prévue / réalisée</label>
+              <input
+                required
+                minLength={4}
+                maxLength={40}
+                type="text"
+                value={editingSession.scheduledDate}
+                onChange={(e) =>
+                  setEditingSession({ ...editingSession, scheduledDate: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Compte-rendu</label>
+              <textarea
+                rows={2}
+                maxLength={500}
+                value={editingSession.summary || ''}
+                onChange={(e) =>
+                  setEditingSession({ ...editingSession, summary: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setEditingSession(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-[#1E3A8A] px-5 py-2 text-sm font-semibold text-white"
+              >
+                Enregistrer
+              </button>
+            </div>
+          </form>
+        )}
+      </MotionModal>
+
+      {/* EDIT TEACHER APPLICATION MODAL */}
+      <MotionModal
+        open={Boolean(editingTeacherApp)}
+        onClose={() => setEditingTeacherApp(null)}
+        labelledBy="edit-tapp-title"
+        maxWidthClass="max-w-lg"
+      >
+        {editingTeacherApp && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const ok = await adminUpdateTeacherApplication(editingTeacherApp.id, {
+                fullName: editingTeacherApp.fullName,
+                phone: editingTeacherApp.phone,
+                email: editingTeacherApp.email,
+                specialty: editingTeacherApp.specialty,
+                teachingTracks: editingTeacherApp.teachingTracks,
+                cityZone: editingTeacherApp.cityZone,
+                experience: editingTeacherApp.experience,
+                availability: editingTeacherApp.availability,
+                status: editingTeacherApp.status,
+              });
+              if (ok) setEditingTeacherApp(null);
+            }}
+            className="space-y-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="edit-tapp-title" className="font-display text-lg font-bold text-[#1E3A8A]">
+                Modifier la candidature enseignant
+              </h2>
+              <button
+                type="button"
+                aria-label="Fermer"
+                onClick={() => setEditingTeacherApp(null)}
+                className="p-2 rounded-lg hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Nom complet</label>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  type="text"
+                  value={editingTeacherApp.fullName}
+                  onChange={(e) =>
+                    setEditingTeacherApp({ ...editingTeacherApp, fullName: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Téléphone</label>
+                <input
+                  required
+                  minLength={6}
+                  maxLength={30}
+                  type="text"
+                  value={editingTeacherApp.phone}
+                  onChange={(e) =>
+                    setEditingTeacherApp({ ...editingTeacherApp, phone: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Email</label>
+                <input
+                  type="email"
+                  maxLength={200}
+                  value={editingTeacherApp.email || ''}
+                  onChange={(e) =>
+                    setEditingTeacherApp({ ...editingTeacherApp, email: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Statut</label>
+                <select
+                  value={editingTeacherApp.status}
+                  onChange={(e) =>
+                    setEditingTeacherApp({
+                      ...editingTeacherApp,
+                      status: e.target.value as TeacherApplicationStatus,
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
+                >
+                  <option value="en_attente">En attente</option>
+                  <option value="acceptee">Acceptée</option>
+                  <option value="refusee">Refusée</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Spécialité</label>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  type="text"
+                  value={editingTeacherApp.specialty}
+                  onChange={(e) =>
+                    setEditingTeacherApp({ ...editingTeacherApp, specialty: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Parcours</label>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  type="text"
+                  value={editingTeacherApp.teachingTracks}
+                  onChange={(e) =>
+                    setEditingTeacherApp({ ...editingTeacherApp, teachingTracks: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Zone</label>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  type="text"
+                  value={editingTeacherApp.cityZone}
+                  onChange={(e) =>
+                    setEditingTeacherApp({ ...editingTeacherApp, cityZone: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Disponibilités</label>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={200}
+                  type="text"
+                  value={editingTeacherApp.availability}
+                  onChange={(e) =>
+                    setEditingTeacherApp({ ...editingTeacherApp, availability: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Expérience</label>
+              <textarea
+                required
+                minLength={2}
+                maxLength={300}
+                rows={2}
+                value={editingTeacherApp.experience}
+                onChange={(e) =>
+                  setEditingTeacherApp({ ...editingTeacherApp, experience: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setEditingTeacherApp(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-[#1E3A8A] px-5 py-2 text-sm font-semibold text-white"
+              >
+                Enregistrer
+              </button>
+            </div>
+          </form>
+        )}
+      </MotionModal>
+
+      {/* EDIT CERTIFICATE MODAL */}
+      <MotionModal
+        open={Boolean(editingCertificate)}
+        onClose={() => setEditingCertificate(null)}
+        labelledBy="edit-cert-title"
+        maxWidthClass="max-w-md"
+      >
+        {editingCertificate && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const ok = await adminUpdateCertificate(editingCertificate.certificateNumber, {
+                childName: editingCertificate.childName,
+                courseTitle: editingCertificate.courseTitle,
+                trainerName: editingCertificate.trainerName,
+                issuedAtLabel: editingCertificate.issuedAtLabel,
+                valid: editingCertificate.valid,
+              });
+              if (ok) setEditingCertificate(null);
+            }}
+            className="space-y-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 id="edit-cert-title" className="font-display text-lg font-bold text-[#1E3A8A]">
+                  Modifier le certificat
+                </h2>
+                <p className="text-xs font-mono text-slate-500">
+                  {editingCertificate.certificateNumber}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Fermer"
+                onClick={() => setEditingCertificate(null)}
+                className="p-2 rounded-lg hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Nom de l’apprenant</label>
+              <input
+                required
+                minLength={2}
+                maxLength={160}
+                type="text"
+                value={editingCertificate.childName}
+                onChange={(e) =>
+                  setEditingCertificate({ ...editingCertificate, childName: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Formation</label>
+              <input
+                required
+                minLength={3}
+                maxLength={140}
+                type="text"
+                value={editingCertificate.courseTitle}
+                onChange={(e) =>
+                  setEditingCertificate({ ...editingCertificate, courseTitle: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Formateur</label>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  type="text"
+                  value={editingCertificate.trainerName}
+                  onChange={(e) =>
+                    setEditingCertificate({ ...editingCertificate, trainerName: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Date d’émission</label>
+                <input
+                  required
+                  minLength={4}
+                  maxLength={40}
+                  type="text"
+                  value={editingCertificate.issuedAtLabel}
+                  onChange={(e) =>
+                    setEditingCertificate({
+                      ...editingCertificate,
+                      issuedAtLabel: e.target.value,
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editingCertificate.valid}
+                onChange={(e) =>
+                  setEditingCertificate({ ...editingCertificate, valid: e.target.checked })
+                }
+                className="accent-[#1E3A8A] w-4 h-4"
+              />
+              <span>Certificat valide</span>
+            </label>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setEditingCertificate(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-[#1E3A8A] px-5 py-2 text-sm font-semibold text-white"
+              >
+                Enregistrer
+              </button>
+            </div>
+          </form>
+        )}
+      </MotionModal>
+
+      {/* CONFIRM DELETE MODAL */}
+      <MotionModal
+        open={Boolean(confirmDelete)}
+        onClose={() => !deleteBusy && setConfirmDelete(null)}
+        labelledBy="confirm-delete-title"
+        maxWidthClass="max-w-sm"
+      >
+        {confirmDelete && (
+          <div className="space-y-4">
+            <h2 id="confirm-delete-title" className="font-display text-lg font-bold text-red-700">
+              {confirmDelete.title}
+            </h2>
+            <p className="text-sm text-slate-600">{confirmDelete.description}</p>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => setConfirmDelete(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={async () => {
+                  setDeleteBusy(true);
+                  await confirmDelete.onConfirm();
+                  setDeleteBusy(false);
+                  setConfirmDelete(null);
+                }}
+                className="rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 px-4 py-2 text-sm font-semibold text-white"
+              >
+                {deleteBusy ? 'Suppression...' : 'Supprimer'}
+              </button>
+            </div>
+          </div>
         )}
       </MotionModal>
     </MotionPage>

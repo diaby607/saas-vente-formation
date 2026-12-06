@@ -8,6 +8,19 @@ export const loginSchema = z.object({
     .max(120),
 });
 
+export const adminLoginSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .min(2, 'Veuillez saisir votre nom d’utilisateur (min. 2 caractères).')
+    .max(60),
+  login: z
+    .string()
+    .trim()
+    .min(4, 'Veuillez saisir votre login (min. 4 caractères).')
+    .max(120),
+});
+
 export const registerSchema = loginSchema.extend({
   displayName: z
     .string()

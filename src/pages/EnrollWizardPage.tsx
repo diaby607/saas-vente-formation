@@ -212,20 +212,6 @@ export function EnrollWizardPage() {
             </div>
           </dl>
 
-          {!user && (
-            <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-3.5 text-left flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <p className="text-xs sm:text-sm text-slate-700">
-                Vous souhaitez suivre l’avancement des séances et télécharger votre certificat en ligne ? Créez votre compte avec le même email.
-              </p>
-              <Link
-                to="/connexion?mode=register"
-                className="shrink-0 inline-flex items-center justify-center rounded-xl bg-[#1E3A8A] hover:bg-blue-900 px-4 py-2 text-xs font-semibold text-white min-h-[38px]"
-              >
-                Créer un compte pour suivre mon dossier
-              </Link>
-            </div>
-          )}
-
           <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
             <a
               href={`https://wa.me/${cleanWhatsapp}?text=${waText}`}
