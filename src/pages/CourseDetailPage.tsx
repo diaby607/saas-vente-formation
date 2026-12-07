@@ -1,17 +1,21 @@
 import { Link, useParams } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { ArrowLeft, ArrowRight, Clock } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Clock, Plus } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { formatCurrency } from '../utils/businessRules';
 import { SafeImage } from '../components/ui/SafeImage';
-import { EASE_PRO, MotionPage } from '../components/ui/MotionPrimitives';
+import { CourseSelectionBar } from '../components/ui/CourseSelectionBar';
+import { EASE_PRO, MotionCounter, MotionPage, MotionSplitHeading } from '../components/ui/MotionPrimitives';
 
 export function CourseDetailPage() {
   const { id } = useParams<{ id: string }>();
   const courses = useAppStore((s) => s.courses);
   const settings = useAppStore((s) => s.settings);
+  const draftCourseIds = useAppStore((s) => s.draftCourseIds);
+  const toggleDraftCourseId = useAppStore((s) => s.toggleDraftCourseId);
 
   const course = courses.find((c) => c.id === id);
+  const isDraftSelected = course ? draftCourseIds.includes(course.id) : false;
 
   if (!course) {
     return (
@@ -37,9 +41,9 @@ export function CourseDetailPage() {
     <MotionPage className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-5 space-y-3">
       <Link
         to="/catalogue"
-        className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-600 hover:text-[#1E3A8A] transition-colors min-h-[36px]"
+        className="group inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-600 hover:text-[#1E3A8A] transition-colors min-h-[36px]"
       >
-        <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+        <ArrowLeft className="w-4 h-4 transition-transform duration-200 group-hover:-translate-x-1" aria-hidden="true" />
         <span>Retour aux formations</span>
       </Link>
 
@@ -55,9 +59,11 @@ export function CourseDetailPage() {
             <p className="text-xs font-semibold text-[#F97316]">
               {course.category} · {course.ageRange}
             </p>
-            <h1 className="mt-1 font-display text-xl sm:text-2xl font-bold text-[#1E3A8A] leading-tight">
-              {course.title}
-            </h1>
+            <MotionSplitHeading>
+              <h1 className="mt-1 font-display text-xl sm:text-2xl font-bold text-[#1E3A8A] leading-tight">
+                {course.title}
+              </h1>
+            </MotionSplitHeading>
           </div>
 
           <p className="text-sm text-slate-600 leading-relaxed">
@@ -71,15 +77,18 @@ export function CourseDetailPage() {
               </h2>
               <ul className="space-y-1.5">
                 {programSteps.map((step, index) => (
-                  <li
+                  <motion.li
                     key={step}
+                    initial={{ opacity: 0, x: -12 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.3, delay: 0.08 + index * 0.055, ease: EASE_PRO }}
                     className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 leading-snug"
                   >
                     <span className="font-mono text-xs font-bold text-[#F97316] tabular-nums mt-0.5 shrink-0">
                       0{index + 1}
                     </span>
                     <span>{step}</span>
-                  </li>
+                  </motion.li>
                 ))}
               </ul>
             </div>
@@ -88,19 +97,29 @@ export function CourseDetailPage() {
 
         {/* Media, Price & Direct Enrollment CTA */}
         <aside className="lg:col-span-5 bg-slate-50/70 border-b lg:border-b-0 lg:border-l border-slate-200 flex flex-col order-1 lg:order-2">
-          <div className="aspect-[16/9] max-h-52 sm:max-h-56 lg:max-h-none bg-slate-100 border-b border-slate-200 overflow-hidden">
-            <SafeImage
-              src={course.imageUrl}
-              alt={course.title}
-              className="w-full h-full object-cover"
-              fallbackTitle={course.title}
-            />
+          <div className="group card-img-gleam aspect-[16/9] max-h-52 sm:max-h-56 lg:max-h-none bg-slate-100 border-b border-slate-200 overflow-hidden">
+            <motion.div
+              initial={{ scale: 1.07 }}
+              animate={{ scale: 1 }}
+              transition={{ duration: 0.65, ease: EASE_PRO }}
+              className="w-full h-full"
+            >
+              <SafeImage
+                src={course.imageUrl}
+                alt={course.title}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
+                fallbackTitle={course.title}
+              />
+            </motion.div>
           </div>
 
           <div className="p-4 sm:p-6 space-y-3 flex-1 flex flex-col justify-between">
             <div className="space-y-2">
               <p className="font-display text-2xl sm:text-3xl font-bold text-[#1E3A8A] tabular-nums leading-none">
-                {formatCurrency(course.price, settings.currency)}
+                <MotionCounter
+                  value={course.price}
+                  formatter={(v) => formatCurrency(v, settings.currency)}
+                />
               </p>
               <p className="text-xs sm:text-sm text-slate-600 inline-flex items-center gap-1.5 tabular-nums">
                 <Clock className="w-4 h-4 text-[#F97316] shrink-0" aria-hidden="true" />
@@ -110,16 +129,47 @@ export function CourseDetailPage() {
               </p>
             </div>
 
-            <Link
-              to={`/inscrire?course=${course.id}`}
-              className="btn-pro w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#F97316] hover:bg-orange-600 px-4 py-3 text-sm font-semibold text-white min-h-[44px]"
-            >
-              <span>S’inscrire</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </Link>
+            <div className="space-y-2">
+              <Link
+                to={
+                  draftCourseIds.length > 0
+                    ? `/inscrire?courses=${encodeURIComponent(
+                        Array.from(new Set([...draftCourseIds, course.id])).join(',')
+                      )}`
+                    : `/inscrire?course=${course.id}`
+                }
+                className="group btn-pro w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#F97316] hover:bg-orange-600 px-4 py-3 text-sm font-semibold text-white min-h-[44px]"
+              >
+                <span>S’inscrire</span>
+                <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" aria-hidden="true" />
+              </Link>
+              <button
+                type="button"
+                onClick={() => toggleDraftCourseId(course.id)}
+                aria-pressed={isDraftSelected}
+                className={`w-full inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors min-h-[42px] ${
+                  isDraftSelected
+                    ? 'border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-[#1E3A8A] hover:text-[#1E3A8A]'
+                }`}
+              >
+                {isDraftSelected ? (
+                  <>
+                    <Check className="w-4 h-4" aria-hidden="true" />
+                    <span>Ajoutée à ma sélection ({draftCourseIds.length})</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    <span>Ajouter pour inscription groupée</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </aside>
       </motion.article>
+      <CourseSelectionBar />
     </MotionPage>
   );
 }

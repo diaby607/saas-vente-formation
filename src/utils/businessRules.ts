@@ -47,8 +47,17 @@ export interface CourseFilterCriteria {
   onlyActive?: boolean;
 }
 
+export function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 export function filterCourses(courses: Course[], criteria: CourseFilterCriteria): Course[] {
-  const query = (criteria.search ?? '').trim().toLowerCase();
+  const normalizedQuery = normalizeSearchText(criteria.search ?? '');
+  const tokens = normalizedQuery ? normalizedQuery.split(/\s+/).filter(Boolean) : [];
   return courses.filter((course) => {
     if (criteria.onlyActive && !course.active) return false;
     if (criteria.category && criteria.category !== 'Toutes' && course.category !== criteria.category) {
@@ -64,9 +73,11 @@ export function filterCourses(courses: Course[], criteria: CourseFilterCriteria)
         return false;
       }
     }
-    if (query) {
-      const hay = `${course.title} ${course.category} ${course.shortDescription}`.toLowerCase();
-      if (!hay.includes(query)) return false;
+    if (tokens.length > 0) {
+      const hay = normalizeSearchText(
+        `${course.title} ${course.category} ${course.shortDescription} ${course.level} ${course.ageRange}`
+      );
+      if (!tokens.every((token) => hay.includes(token))) return false;
     }
     return true;
   });
@@ -463,3 +474,47 @@ export function inferCourseAgeBounds(
   }
   return { minAge: 10, maxAge: 20 };
 }
+
+export function createUniqueId(prefix: string): string {
+  const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '') || 'id';
+  const rand = Math.random().toString(36).slice(2, 7);
+  return `${safePrefix}_${Date.now()}_${rand}`;
+}
+
+export function createNumericApplicantId(): string {
+  const suffix = Math.floor(1000 + Math.random() * 9000);
+  return `inscrit_${Date.now()}${suffix}`;
+}
+
+export interface SelectedCoursesSummary {
+  count: number;
+  coursesTotal: number;
+  homeFee: number;
+  grandTotal: number;
+  totalHours: number;
+  totalSessions: number;
+}
+
+export function computeSelectedCoursesSummary(
+  courses: Course[],
+  homeFee = 0
+): SelectedCoursesSummary {
+  const safeFee = courses.length > 0 ? Math.max(0, Number(homeFee) || 0) : 0;
+  let coursesTotal = 0;
+  let totalHours = 0;
+  let totalSessions = 0;
+  for (const c of courses) {
+    coursesTotal += Math.max(0, Number(c.price) || 0);
+    totalHours += Math.max(0, Number(c.durationHours) || 0);
+    totalSessions += Math.max(0, Number(c.sessionsCount) || 0);
+  }
+  return {
+    count: courses.length,
+    coursesTotal,
+    homeFee: safeFee,
+    grandTotal: coursesTotal + safeFee,
+    totalHours,
+    totalSessions,
+  };
+}
+

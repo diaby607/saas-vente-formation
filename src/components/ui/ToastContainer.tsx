@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { CheckCircle2, Info, AlertCircle, X } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import { EASE_PRO } from './MotionPrimitives';
+import { SPRING_SNAPPY } from './MotionPrimitives';
 
 export function ToastContainer() {
   const toasts = useAppStore((s) => s.toasts);
@@ -33,11 +33,11 @@ export function ToastContainer() {
               key={toast.id}
               layout
               role="status"
-              initial={{ opacity: 0, x: 36, scale: 0.94 }}
+              initial={{ opacity: 0, x: 42, scale: 0.9 }}
               animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{ opacity: 0, x: 24, scale: 0.94 }}
-              transition={{ duration: 0.24, ease: EASE_PRO }}
-              className={`pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 shadow-lg ${styles}`}
+              exit={{ opacity: 0, x: 28, scale: 0.92 }}
+              transition={SPRING_SNAPPY}
+              className={`relative overflow-hidden pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 shadow-xl ${styles}`}
             >
               <Icon className="w-5 h-5 shrink-0 mt-0.5 text-orange-400" aria-hidden="true" />
               <p className="text-sm font-medium flex-1 leading-snug">{toast.message}</p>
@@ -49,6 +49,13 @@ export function ToastContainer() {
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
+              <motion.span
+                aria-hidden="true"
+                initial={{ scaleX: 1 }}
+                animate={{ scaleX: 0 }}
+                transition={{ duration: 4.5, ease: 'linear' }}
+                className="absolute bottom-0 left-0 right-0 h-[3px] origin-left bg-orange-400/90"
+              />
             </motion.div>
           );
         })}

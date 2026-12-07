@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -66,7 +67,10 @@ export async function upsertUserProfile(params: {
   const ref = doc(db, 'users', params.uid);
   try {
     const snap = await getDoc(ref);
-    const isBootstrapAdmin = params.email.toLowerCase() === 'diaby607622@gmail.com';
+    const normalizedEmail = params.email.toLowerCase();
+    const isBootstrapAdmin =
+      normalizedEmail === 'diaby607622@gmail.com' ||
+      normalizedEmail === 'diabymamadou3344@gmail.com';
     if (snap.exists()) {
       const data = snap.data();
       const resolvedRole = data.role as UserRole;
@@ -648,30 +652,19 @@ export async function deleteChildDoc(childId: string): Promise<void> {
   }
 }
 
-export async function createEnrollmentWithChildBatch(
+export async function createMultiEnrollmentsBatch(
   child: Omit<ChildProfile, 'createdAt'>,
-  enrollment: Omit<Enrollment, 'createdAt' | 'updatedAt'>
+  enrollments: Omit<Enrollment, 'createdAt' | 'updatedAt'>[]
 ): Promise<void> {
-  const path = `enrollments/${enrollment.id}`;
+  if (enrollments.length === 0) return;
+  const path = `enrollments/${enrollments[0].id}`;
   try {
     const batch = writeBatch(db);
     const childRef = doc(db, 'children', child.id);
-    const enrRef = doc(db, 'enrollments', enrollment.id);
 
     const safeFirst = clampStr(child.firstName, 80);
     const safeLast = clampStr(child.lastName, 80);
-    const safeChildName = clampStr(enrollment.childName, 160);
-    const safeParentName = clampStr(enrollment.parentName, 120);
-    const safeParentEmail = clampStr(enrollment.parentEmail, 200);
-    const safeAddress = clampStr(enrollment.address, 300);
-    const safeSchedule = clampStr(enrollment.preferredSchedule, 200);
-    const safePhone = clampStr(enrollment.phone, 30);
-    const safeCourseTitle = clampStr(enrollment.courseTitle, 140);
     const safeSchoolLevel = clampStr(child.schoolLevel, 60);
-
-    if (safePhone.length < 6) {
-      throw new Error('Un numéro de téléphone valide est obligatoire.');
-    }
 
     batch.set(childRef, {
       id: clampStr(child.id, 128),
@@ -683,33 +676,55 @@ export async function createEnrollmentWithChildBatch(
       createdAt: serverTimestamp(),
     });
 
-    batch.set(enrRef, {
-      id: clampStr(enrollment.id, 128),
-      parentId: clampStr(enrollment.parentId, 128),
-      parentName: safeParentName.length >= 2 ? safeParentName : 'Demandeur',
-      parentEmail: safeParentEmail.length >= 3 ? safeParentEmail : 'contact@demande-client.fr',
-      childId: clampStr(enrollment.childId, 128),
-      childName: safeChildName.length >= 2 ? safeChildName : 'Élève',
-      courseId: clampStr(enrollment.courseId, 128),
-      courseTitle: safeCourseTitle.length >= 3 ? safeCourseTitle : 'Formation à domicile',
-      address: safeAddress.length >= 5 ? safeAddress : `${safeAddress} — à préciser`.slice(0, 300),
-      preferredSchedule: safeSchedule.length >= 3 ? safeSchedule : 'À convenir',
-      phone: safePhone,
-      status: 'en_attente',
-      paymentStatus: 'en_attente',
-      paymentMethod: enrollment.paymentMethod,
-      amount: Math.max(0, Number(enrollment.amount) || 0),
-      progressPercent: 0,
-      completedSessions: 0,
-      totalSessions: Math.max(1, Number(enrollment.totalSessions) || 1),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    for (const enrollment of enrollments) {
+      const enrRef = doc(db, 'enrollments', enrollment.id);
+      const safeChildName = clampStr(enrollment.childName, 160);
+      const safeParentName = clampStr(enrollment.parentName, 120);
+      const safeParentEmail = clampStr(enrollment.parentEmail, 200);
+      const safeAddress = clampStr(enrollment.address, 300);
+      const safeSchedule = clampStr(enrollment.preferredSchedule, 200);
+      const safePhone = clampStr(enrollment.phone, 30);
+      const safeCourseTitle = clampStr(enrollment.courseTitle, 140);
+
+      if (safePhone.length < 6) {
+        throw new Error('Un numéro de téléphone valide est obligatoire.');
+      }
+
+      batch.set(enrRef, {
+        id: clampStr(enrollment.id, 128),
+        parentId: clampStr(enrollment.parentId, 128),
+        parentName: safeParentName.length >= 2 ? safeParentName : 'Demandeur',
+        parentEmail: safeParentEmail.length >= 3 ? safeParentEmail : 'contact@demande-client.fr',
+        childId: clampStr(child.id, 128),
+        childName: safeChildName.length >= 2 ? safeChildName : 'Élève',
+        courseId: clampStr(enrollment.courseId, 128),
+        courseTitle: safeCourseTitle.length >= 3 ? safeCourseTitle : 'Formation à domicile',
+        address: safeAddress.length >= 5 ? safeAddress : `${safeAddress} — à préciser`.slice(0, 300),
+        preferredSchedule: safeSchedule.length >= 3 ? safeSchedule : 'À convenir',
+        phone: safePhone,
+        status: 'en_attente',
+        paymentStatus: 'en_attente',
+        paymentMethod: enrollment.paymentMethod,
+        amount: Math.max(0, Number(enrollment.amount) || 0),
+        progressPercent: 0,
+        completedSessions: 0,
+        totalSessions: Math.max(1, Number(enrollment.totalSessions) || 1),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
 
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
+}
+
+export async function createEnrollmentWithChildBatch(
+  child: Omit<ChildProfile, 'createdAt'>,
+  enrollment: Omit<Enrollment, 'createdAt' | 'updatedAt'>
+): Promise<void> {
+  return createMultiEnrollmentsBatch(child, [enrollment]);
 }
 
 export async function createEnrollmentDoc(
@@ -772,9 +787,15 @@ export async function updateEnrollmentDoc(
     if (updates.paymentStatus !== undefined) cleanUpdates.paymentStatus = updates.paymentStatus;
     if (updates.paymentMethod !== undefined) cleanUpdates.paymentMethod = updates.paymentMethod;
     if (updates.amount !== undefined) cleanUpdates.amount = Math.max(0, Number(updates.amount) || 0);
-    if (updates.trainerId !== undefined) cleanUpdates.trainerId = clampStr(updates.trainerId, 128);
-    if (updates.trainerUserId !== undefined) cleanUpdates.trainerUserId = clampStr(updates.trainerUserId, 128);
-    if (updates.trainerName !== undefined) cleanUpdates.trainerName = clampStr(updates.trainerName, 120);
+    if (updates.trainerId === '') {
+      cleanUpdates.trainerId = deleteField();
+      cleanUpdates.trainerUserId = deleteField();
+      cleanUpdates.trainerName = deleteField();
+    } else {
+      if (updates.trainerId !== undefined) cleanUpdates.trainerId = clampStr(updates.trainerId, 128);
+      if (updates.trainerUserId !== undefined) cleanUpdates.trainerUserId = clampStr(updates.trainerUserId, 128);
+      if (updates.trainerName !== undefined) cleanUpdates.trainerName = clampStr(updates.trainerName, 120);
+    }
     if (updates.progressPercent !== undefined) cleanUpdates.progressPercent = updates.progressPercent;
     if (updates.completedSessions !== undefined) cleanUpdates.completedSessions = updates.completedSessions;
     if (updates.totalSessions !== undefined) cleanUpdates.totalSessions = Math.max(1, Number(updates.totalSessions) || 1);

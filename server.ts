@@ -58,7 +58,7 @@ interface VerifiedAdmin {
   username: string;
 }
 
-const DATA_DIR = path.resolve('.data');
+const DATA_DIR = path.resolve(process.env.DATA_DIR || '.data');
 const STATE_FILE = path.join(DATA_DIR, 'platform-state.json');
 const AUTH_FILE = path.join(DATA_DIR, 'admin-auth.json');
 
@@ -205,6 +205,15 @@ function loadPlatformState(): PlatformState {
 function savePlatformState(state: PlatformState): void {
   ensureDataDir();
   fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
+}
+
+function makeServerId(prefix: string): string {
+  return `${prefix}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+}
+
+function makeNumericParentId(): string {
+  const rand = crypto.randomInt(1000, 9999);
+  return `inscrit_${Date.now()}${rand}`;
 }
 
 function signToken(username: string): string {
@@ -524,6 +533,114 @@ async function startServer(): Promise<void> {
     res.status(201).json({ ok: true, child, enrollment });
   });
 
+  app.post('/api/public/enrollments/batch', (req: Request, res: Response) => {
+    const childInput = req.body?.child as Partial<ChildProfile> | undefined;
+    const enrList = req.body?.enrollments as Partial<Enrollment>[] | undefined;
+    if (!childInput || !Array.isArray(enrList) || enrList.length === 0 || enrList.length > 25) {
+      res.status(400).json({ error: 'Données d’inscription incomplètes.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const childId = clampStr(childInput.id, 128) || makeServerId('child');
+    const parentId =
+      clampStr(enrList[0]?.parentId || childInput.parentId, 128) || makeNumericParentId();
+
+    const firstName = clampStr(childInput.firstName, 80);
+    const lastName = clampStr(childInput.lastName, 80);
+    const schoolLevel = clampStr(childInput.schoolLevel, 60);
+
+    if (firstName.length < 2 || lastName.length < 2) {
+      res.status(400).json({ error: 'Champs obligatoires de l’apprenant invalides.' });
+      return;
+    }
+
+    const child: ChildProfile = {
+      id: childId,
+      parentId,
+      firstName,
+      lastName,
+      birthDate: clampStr(childInput.birthDate, 20) || '2005-01-01',
+      schoolLevel: schoolLevel || 'Niveau à préciser',
+      createdAt: nowIso,
+    };
+
+    const childName = clampStr(enrList[0]?.childName, 160) || `${firstName} ${lastName}`.trim();
+    const createdEnrollments: Enrollment[] = [];
+
+    for (const enrInput of enrList) {
+      const address = clampStr(enrInput.address, 300);
+      const preferredSchedule = clampStr(enrInput.preferredSchedule, 200);
+      const phone = clampStr(enrInput.phone, 30);
+      const courseId = clampStr(enrInput.courseId, 128);
+      const courseTitle = clampStr(enrInput.courseTitle, 140);
+
+      if (address.length < 5) {
+        res.status(400).json({ error: 'Adresse invalide (minimum 5 caractères).' });
+        return;
+      }
+      if (!isValidPhone(phone)) {
+        res
+          .status(400)
+          .json({ error: 'Un numéro de téléphone valide (au moins 8 chiffres) est obligatoire.' });
+        return;
+      }
+
+      const enrId = clampStr(enrInput.id, 128) || makeServerId('enr');
+      const parentName = clampStr(enrInput.parentName, 120) || childName;
+      const parentEmail = clampStr(enrInput.parentEmail, 200) || 'contact@demande-client.fr';
+
+      createdEnrollments.push({
+        id: enrId,
+        parentId,
+        parentName,
+        parentEmail,
+        childId: child.id,
+        childName,
+        courseId: courseId || 'course_custom',
+        courseTitle: courseTitle || 'Formation à domicile',
+        address,
+        preferredSchedule: preferredSchedule || 'À convenir',
+        phone,
+        status: 'en_attente',
+        paymentStatus: 'en_attente',
+        paymentMethod:
+          enrInput.paymentMethod === 'mobile_money' ||
+          enrInput.paymentMethod === 'carte' ||
+          enrInput.paymentMethod === 'especes'
+            ? enrInput.paymentMethod
+            : 'especes',
+        amount: Math.max(0, Number(enrInput.amount) || 0),
+        progressPercent: 0,
+        completedSessions: 0,
+        totalSessions: Math.max(1, Number(enrInput.totalSessions) || 1),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+
+    const firstEnr = createdEnrollments[0];
+    const state = loadPlatformState();
+    const userExists = state.registeredUsers.some((u) => u.uid === parentId);
+    if (!userExists && firstEnr) {
+      state.registeredUsers.unshift({
+        uid: parentId,
+        email: firstEnr.parentEmail,
+        displayName: firstEnr.parentName,
+        phone: firstEnr.phone,
+        address: firstEnr.address,
+        role: 'parent',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+    state.children.unshift(child);
+    state.enrollments.unshift(...createdEnrollments);
+    savePlatformState(state);
+
+    res.status(201).json({ ok: true, child, enrollments: createdEnrollments });
+  });
+
   app.post('/api/public/teacher-applications', (req: Request, res: Response) => {
     const body = req.body as Partial<TeacherApplication> | undefined;
     if (!body) {
@@ -608,11 +725,16 @@ async function startServer(): Promise<void> {
       res.status(403).json({ error: 'Le rôle d’une personne inscrite ne peut plus être modifié.' });
       return;
     }
+    const nextPhone = body.phone !== undefined ? clampStr(body.phone, 30) : current.phone;
+    if (body.phone !== undefined && nextPhone && !isValidPhone(nextPhone)) {
+      res.status(400).json({ error: 'Numéro de téléphone invalide (au moins 8 chiffres).' });
+      return;
+    }
     const nextUser: AppUser = {
       ...current,
       ...(body.displayName !== undefined ? { displayName: clampStr(body.displayName, 120) } : {}),
       ...(body.email !== undefined ? { email: clampStr(body.email, 200) } : {}),
-      ...(body.phone !== undefined ? { phone: clampStr(body.phone, 30) } : {}),
+      ...(body.phone !== undefined ? { phone: nextPhone } : {}),
       ...(body.address !== undefined ? { address: clampStr(body.address, 250) } : {}),
       role: current.role,
       updatedAt: new Date().toISOString(),
@@ -717,6 +839,57 @@ async function startServer(): Promise<void> {
     res.status(201).json({ ok: true, child, enrollment });
   });
 
+  app.post('/api/admin/enrollments/batch', requireAdmin, (req: Request, res: Response) => {
+    const childInput = req.body?.child as ChildProfile | undefined;
+    const enrList = req.body?.enrollments as Enrollment[] | undefined;
+    if (!childInput || !Array.isArray(enrList) || enrList.length === 0 || enrList.length > 25) {
+      res.status(400).json({ error: 'Données incomplètes.' });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const child: ChildProfile = {
+      ...childInput,
+      id: clampStr(childInput.id, 128) || makeServerId('child'),
+      createdAt: childInput.createdAt || nowIso,
+    };
+    const createdEnrollments: Enrollment[] = [];
+    for (const enrInput of enrList) {
+      const adminPhone = clampStr(enrInput.phone, 30);
+      if (!isValidPhone(adminPhone)) {
+        res
+          .status(400)
+          .json({ error: 'Un numéro de téléphone valide (au moins 8 chiffres) est obligatoire.' });
+        return;
+      }
+      createdEnrollments.push({
+        ...enrInput,
+        id: clampStr(enrInput.id, 128) || makeServerId('enr'),
+        childId: child.id,
+        createdAt: enrInput.createdAt || nowIso,
+        updatedAt: nowIso,
+      });
+    }
+    const firstEnr = createdEnrollments[0];
+    const state = loadPlatformState();
+    const userExists = state.registeredUsers.some((u) => u.uid === firstEnr.parentId);
+    if (!userExists) {
+      state.registeredUsers.unshift({
+        uid: firstEnr.parentId,
+        email: firstEnr.parentEmail,
+        displayName: firstEnr.parentName,
+        phone: firstEnr.phone,
+        address: firstEnr.address,
+        role: 'parent',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+    state.children.unshift(child);
+    state.enrollments.unshift(...createdEnrollments);
+    savePlatformState(state);
+    res.status(201).json({ ok: true, child, enrollments: createdEnrollments });
+  });
+
   app.put('/api/admin/enrollments/:id', requireAdmin, (req: Request, res: Response) => {
     const id = clampStr(req.params.id, 128);
     const state = loadPlatformState();
@@ -727,6 +900,7 @@ async function startServer(): Promise<void> {
     }
     const current = state.enrollments[idx];
     const body = req.body as Partial<Enrollment>;
+    const nowIso = new Date().toISOString();
     const nextEnrollment: Enrollment = {
       ...current,
       ...(body.parentName !== undefined ? { parentName: clampStr(body.parentName, 120) } : {}),
@@ -734,11 +908,15 @@ async function startServer(): Promise<void> {
       ...(body.childName !== undefined ? { childName: clampStr(body.childName, 160) } : {}),
       ...(body.courseId !== undefined ? { courseId: clampStr(body.courseId, 128) } : {}),
       ...(body.courseTitle !== undefined ? { courseTitle: clampStr(body.courseTitle, 140) } : {}),
-      ...(body.trainerId !== undefined ? { trainerId: clampStr(body.trainerId, 128) } : {}),
-      ...(body.trainerUserId !== undefined
+      ...(body.trainerId !== undefined && body.trainerId !== ''
+        ? { trainerId: clampStr(body.trainerId, 128) }
+        : {}),
+      ...(body.trainerUserId !== undefined && body.trainerId !== ''
         ? { trainerUserId: clampStr(body.trainerUserId, 128) }
         : {}),
-      ...(body.trainerName !== undefined ? { trainerName: clampStr(body.trainerName, 120) } : {}),
+      ...(body.trainerName !== undefined && body.trainerId !== ''
+        ? { trainerName: clampStr(body.trainerName, 120) }
+        : {}),
       ...(body.address !== undefined ? { address: clampStr(body.address, 300) } : {}),
       ...(body.preferredSchedule !== undefined
         ? { preferredSchedule: clampStr(body.preferredSchedule, 200) }
@@ -761,11 +939,92 @@ async function startServer(): Promise<void> {
       ...(body.certificateNumber !== undefined
         ? { certificateNumber: clampStr(body.certificateNumber, 64) }
         : {}),
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     };
+    if (body.trainerId === '') {
+      delete nextEnrollment.trainerId;
+      delete nextEnrollment.trainerUserId;
+      delete nextEnrollment.trainerName;
+    }
+
+    let createdCert: CertificateRecord | undefined;
+    let createdNotif: AppNotification | undefined;
+
+    // Auto-generate official certificate & notification when enrollment transitions to "terminee"
+    if (current.status !== 'terminee' && nextEnrollment.status === 'terminee') {
+      nextEnrollment.progressPercent = 100;
+      nextEnrollment.completedSessions = nextEnrollment.totalSessions;
+      const year = new Date().getFullYear();
+      const suffix = nextEnrollment.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase() || '000001';
+      const certNumber = nextEnrollment.certificateNumber || `SCV-${year}-${suffix}`;
+      nextEnrollment.certificateNumber = certNumber;
+
+      const existingCert = state.certificates.find((c) => c.certificateNumber === certNumber);
+      if (!existingCert) {
+        createdCert = {
+          certificateNumber: certNumber,
+          enrollmentId: nextEnrollment.id,
+          parentId: nextEnrollment.parentId,
+          childName: nextEnrollment.childName,
+          courseTitle: nextEnrollment.courseTitle,
+          trainerName: nextEnrollment.trainerName || state.settings.directorName || 'Équipe pédagogique',
+          issuedAtLabel: new Date().toLocaleDateString('fr-FR', {
+            day: '2-digit',
+            month: 'long',
+            year: 'numeric',
+          }),
+          valid: true,
+          createdAt: nowIso,
+        };
+        state.certificates.unshift(createdCert);
+      }
+
+      createdNotif = {
+        id: makeServerId('notif'),
+        userId: nextEnrollment.parentId,
+        title: 'Certificat officiel disponible !',
+        message: `Félicitations ! Le certificat de ${nextEnrollment.childName} pour "${nextEnrollment.courseTitle}" (${certNumber}) est prêt au téléchargement.`,
+        read: false,
+        createdAt: nowIso,
+      };
+      state.notifications.unshift(createdNotif);
+    } else if (nextEnrollment.status !== current.status) {
+      const statusLabels: Record<string, string> = {
+        en_attente: 'En attente',
+        confirmee: 'Confirmée',
+        en_cours: 'En cours',
+        terminee: 'Terminée',
+        refusee: 'Refusée',
+      };
+      createdNotif = {
+        id: makeServerId('notif'),
+        userId: nextEnrollment.parentId,
+        title: `Statut mis à jour : ${statusLabels[nextEnrollment.status] || nextEnrollment.status}`,
+        message: `L’inscription de ${nextEnrollment.childName} (${nextEnrollment.courseTitle}) est désormais "${statusLabels[nextEnrollment.status] || nextEnrollment.status}".`,
+        read: false,
+        createdAt: nowIso,
+      };
+      state.notifications.unshift(createdNotif);
+    } else if (nextEnrollment.trainerId && nextEnrollment.trainerId !== current.trainerId) {
+      createdNotif = {
+        id: makeServerId('notif'),
+        userId: nextEnrollment.parentId,
+        title: 'Formateur assigné',
+        message: `${nextEnrollment.trainerName || 'Un formateur'} a été assigné pour accompagner ${nextEnrollment.childName}.`,
+        read: false,
+        createdAt: nowIso,
+      };
+      state.notifications.unshift(createdNotif);
+    }
+
     state.enrollments[idx] = nextEnrollment;
     savePlatformState(state);
-    res.json({ ok: true, enrollment: nextEnrollment });
+    res.json({
+      ok: true,
+      enrollment: nextEnrollment,
+      ...(createdCert ? { certificate: createdCert } : {}),
+      ...(createdNotif ? { notification: createdNotif } : {}),
+    });
   });
 
   app.delete('/api/admin/enrollments/:id', requireAdmin, (req: Request, res: Response) => {
@@ -1146,6 +1405,30 @@ async function startServer(): Promise<void> {
     state.settings = nextSettings;
     savePlatformState(state);
     res.json({ ok: true, settings: nextSettings });
+  });
+
+  app.post('/api/admin/cleanup-demo', requireAdmin, (_req: Request, res: Response) => {
+    const state = loadPlatformState();
+    const seedUserIds = new Set(SEED_REGISTERED_USERS.map((u) => u.uid));
+    const seedChildIds = new Set(SEED_CHILDREN.map((c) => c.id));
+    const seedEnrollmentIds = new Set(SEED_ENROLLMENTS.map((e) => e.id));
+    const seedSessionIds = new Set(SEED_SESSIONS.map((s) => s.id));
+    const seedCertNumbers = new Set(SEED_CERTIFICATES.map((c) => c.certificateNumber));
+    const seedNotifIds = new Set(SEED_NOTIFICATIONS.map((n) => n.id));
+    const seedAppIds = new Set(SEED_TEACHER_APPLICATIONS.map((a) => a.id));
+    const seedTrainerIds = new Set(SEED_TRAINERS.map((t) => t.id));
+
+    state.registeredUsers = state.registeredUsers.filter((u) => !seedUserIds.has(u.uid));
+    state.children = state.children.filter((c) => !seedChildIds.has(c.id));
+    state.enrollments = state.enrollments.filter((e) => !seedEnrollmentIds.has(e.id));
+    state.sessions = state.sessions.filter((s) => !seedSessionIds.has(s.id));
+    state.certificates = state.certificates.filter((c) => !seedCertNumbers.has(c.certificateNumber));
+    state.notifications = state.notifications.filter((n) => !seedNotifIds.has(n.id));
+    state.teacherApplications = state.teacherApplications.filter((a) => !seedAppIds.has(a.id));
+    state.trainers = state.trainers.filter((t) => !seedTrainerIds.has(t.id));
+
+    savePlatformState(state);
+    res.json({ ok: true, state });
   });
 
   // --- Vite Dev Middleware / Production Static ---

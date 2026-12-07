@@ -8,9 +8,10 @@ import {
   MessageCircle,
   Send,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useAppStore } from '../store/useAppStore';
 import { teacherApplicationSchema } from '../utils/validation';
-import { MotionPage, MotionSuccessBadge } from '../components/ui/MotionPrimitives';
+import { EASE_PRO, MotionPage, MotionSuccessBadge, SPRING_SNAPPY } from '../components/ui/MotionPrimitives';
 import type { z } from 'zod';
 import type { TeacherApplication } from '../types/domain';
 
@@ -123,15 +124,17 @@ export function TeacherApplyPage() {
           </dl>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
-            <a
-              href={`https://wa.me/${cleanWhatsapp}?text=${waText}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-pro w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white min-h-[44px]"
-            >
-              <MessageCircle className="w-4 h-4" aria-hidden="true" />
-              <span>Confirmer sur WhatsApp</span>
-            </a>
+            {cleanWhatsapp.length >= 6 && (
+              <a
+                href={`https://wa.me/${cleanWhatsapp}?text=${waText}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-pro w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white min-h-[44px]"
+              >
+                <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                <span>Confirmer sur WhatsApp</span>
+              </a>
+            )}
             <Link
               to="/"
               className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl border border-slate-200 hover:bg-slate-50 px-5 py-2.5 text-sm font-semibold text-slate-700 min-h-[44px]"
@@ -152,7 +155,10 @@ export function TeacherApplyPage() {
         </h1>
       </div>
 
-      <form
+      <motion.form
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, ease: EASE_PRO }}
         onSubmit={form.handleSubmit(onSubmit)}
         className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-4"
       >
@@ -233,18 +239,21 @@ export function TeacherApplyPage() {
             {SPECIALTY_PRESETS.map((preset) => {
               const selected = (currentSpecialty || '').includes(preset);
               return (
-                <button
+                <motion.button
                   key={preset}
                   type="button"
+                  whileHover={{ y: -2, scale: 1.03 }}
+                  whileTap={{ scale: 0.94 }}
+                  transition={SPRING_SNAPPY}
                   onClick={() => togglePreset(preset)}
                   className={`rounded-lg px-2.5 py-1 text-xs font-medium border transition-colors ${
                     selected
-                      ? 'border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]'
+                      ? 'border-[#1E3A8A] bg-blue-50 text-[#1E3A8A] shadow-xs'
                       : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                   }`}
                 >
                   {preset}
-                </button>
+                </motion.button>
               );
             })}
           </div>
@@ -328,7 +337,7 @@ export function TeacherApplyPage() {
             <span>{submitting ? 'Envoi...' : 'Envoyer'}</span>
           </button>
         </div>
-      </form>
+      </motion.form>
     </MotionPage>
   );
 }

@@ -15,14 +15,18 @@ export function VerifyCertificatePage() {
   const localCerts = useAppStore((s) => s.certificates);
   const settings = useAppStore((s) => s.settings);
 
-  const [queryNum, setQueryNum] = useState(numero || 'SCV-2026-KOFI01');
+  const [queryNum, setQueryNum] = useState(numero || '');
   const [loading, setLoading] = useState(false);
   const [cert, setCert] = useState<CertificateRecord | null>(null);
   const [qrImage, setQrImage] = useState<string>('');
 
   useEffect(() => {
     const targetNum = (numero || '').trim();
-    if (!targetNum) return;
+    if (!targetNum) {
+      setCert(null);
+      setLoading(false);
+      return;
+    }
     setQueryNum(targetNum);
 
     let active = true;
@@ -138,7 +142,7 @@ export function VerifyCertificatePage() {
             </div>
             <button
               type="button"
-              onClick={() => void generateCertificatePdf(cert, settings.siteName)}
+              onClick={() => void generateCertificatePdf(cert, settings.siteName, settings.directorName)}
               className="btn-pro inline-flex items-center justify-center gap-2 rounded-xl bg-[#F97316] hover:bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white min-h-[44px]"
             >
               <Download className="w-4 h-4" aria-hidden="true" />
@@ -183,6 +187,16 @@ export function VerifyCertificatePage() {
               </p>
             </div>
           </div>
+        </div>
+      ) : !numero ? (
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center space-y-2">
+          <Award className="w-10 h-10 text-[#1E3A8A] mx-auto" aria-hidden="true" />
+          <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
+            Entrez un numéro de certificat pour vérifier son authenticité
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500">
+            Exemple : <span className="font-mono font-semibold text-[#1E3A8A]">SCV-2026-KOFI01</span>
+          </p>
         </div>
       ) : (
         <div className="rounded-3xl border border-red-200 bg-white p-5 text-center">

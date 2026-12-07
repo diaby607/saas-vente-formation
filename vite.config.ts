@@ -43,9 +43,26 @@ export default defineConfig(() => {
           theme_color: '#1E3A8A',
           background_color: '#F8FAFC',
           display: 'standalone',
+          display_override: ['standalone', 'minimal-ui'],
+          orientation: 'any',
           start_url: '/',
           scope: '/',
           lang: 'fr',
+          categories: ['education', 'productivity'],
+          shortcuts: [
+            {
+              name: 'Formations',
+              short_name: 'Formations',
+              url: '/catalogue',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'S’inscrire',
+              short_name: 'S’inscrire',
+              url: '/inscrire',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
           icons: [
             {
               src: '/pwa-192x192.png',

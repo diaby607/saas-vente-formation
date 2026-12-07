@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Bar,
   BarChart,
@@ -62,8 +62,10 @@ import { ImageDropImporter } from '../components/ui/ImageDropImporter';
 import { generateCertificatePdf } from '../utils/pdfCertificate';
 import {
   EASE_PRO,
+  MotionCounter,
   MotionModal,
   MotionPage,
+  SPRING_CARD,
   SPRING_TAB,
 } from '../components/ui/MotionPrimitives';
 import type {
@@ -151,7 +153,8 @@ export function AdminDashboardPage() {
   const adminDeleteTrainer = useAppStore((s) => s.adminDeleteTrainer);
   const adminSaveSettings = useAppStore((s) => s.adminSaveSettings);
   const adminSeedFirebaseCatalog = useAppStore((s) => s.adminSeedFirebaseCatalog);
-  const createEnrollmentFlow = useAppStore((s) => s.createEnrollmentFlow);
+  const adminCleanupDemoData = useAppStore((s) => s.adminCleanupDemoData);
+  const createMultiEnrollmentFlow = useAppStore((s) => s.createMultiEnrollmentFlow);
   const addToast = useAppStore((s) => s.addToast);
   const logout = useAppStore((s) => s.logout);
 
@@ -175,7 +178,7 @@ export function AdminDashboardPage() {
     lastName: string;
     phone: string;
     schoolLevel: string;
-    courseId: string;
+    courseIds: string[];
     address: string;
     preferredSchedule: string;
     contactEmail: string;
@@ -405,7 +408,7 @@ export function AdminDashboardPage() {
       lastName: '',
       phone: '',
       schoolLevel: firstLevel,
-      courseId: firstCourse,
+      courseIds: firstCourse ? [firstCourse] : [],
       address: '',
       preferredSchedule: 'Mercredi 15h00 & Samedi 10h00',
       contactEmail: '',
@@ -511,10 +514,12 @@ export function AdminDashboardPage() {
         })}
       </nav>
 
+      <AnimatePresence mode="wait">
       <motion.div
         key={tab}
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
+        initial={{ opacity: 0, y: 10, filter: 'blur(2px)' }}
+        animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+        exit={{ opacity: 0, y: -6, filter: 'blur(2px)' }}
         transition={{ duration: 0.22, ease: EASE_PRO }}
       >
 
@@ -522,43 +527,58 @@ export function AdminDashboardPage() {
       {tab === 'overview' && (
         <div className="mt-2 space-y-2.5">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-            <div className="rounded-xl border border-slate-200 bg-white p-2.5">
+            <motion.div
+              whileHover={{ y: -4, transition: SPRING_CARD }}
+              className="card-pro rounded-xl border border-slate-200 bg-white p-2.5"
+            >
               <p className="text-[11px] font-medium text-slate-500">Personnes inscrites</p>
               <p className="font-display text-xl font-bold text-[#1E3A8A] tabular-nums leading-tight mt-0.5">
-                {allRegistered.length}
+                <MotionCounter value={allRegistered.length} />
               </p>
               <p className="text-[11px] text-slate-500 tabular-nums">
                 {children.length} élève(s) · {metrics.totalEnrollments} dossier(s)
               </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-2.5">
+            </motion.div>
+            <motion.div
+              whileHover={{ y: -4, transition: SPRING_CARD }}
+              className="card-pro rounded-xl border border-slate-200 bg-white p-2.5"
+            >
               <p className="text-[11px] font-medium text-slate-500">Inscriptions du jour</p>
               <p className="font-display text-xl font-bold text-[#F97316] tabular-nums leading-tight mt-0.5">
-                {metrics.todayEnrollments}
+                <MotionCounter value={metrics.todayEnrollments} />
               </p>
               <p className="text-[11px] text-slate-500 tabular-nums">
                 {metrics.pendingCount} en attente
               </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-2.5">
+            </motion.div>
+            <motion.div
+              whileHover={{ y: -4, transition: SPRING_CARD }}
+              className="card-pro rounded-xl border border-slate-200 bg-white p-2.5"
+            >
               <p className="text-[11px] font-medium text-slate-500">Revenus confirmés</p>
               <p className="font-display text-lg font-bold text-emerald-700 tabular-nums leading-tight mt-0.5">
-                {formatCurrency(metrics.confirmedRevenue, settings.currency)}
+                <MotionCounter
+                  value={metrics.confirmedRevenue}
+                  formatter={(v) => formatCurrency(v, settings.currency)}
+                />
               </p>
               <p className="text-[11px] text-slate-500 tabular-nums">
                 {metrics.completedCount} certifiée(s)
               </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-2.5">
+            </motion.div>
+            <motion.div
+              whileHover={{ y: -4, transition: SPRING_CARD }}
+              className="card-pro rounded-xl border border-slate-200 bg-white p-2.5"
+            >
               <p className="text-[11px] font-medium text-slate-500">Formations</p>
               <p className="font-display text-xl font-bold text-slate-900 tabular-nums leading-tight mt-0.5">
-                {courses.length}
+                <MotionCounter value={courses.length} />
               </p>
               <p className="text-[11px] text-slate-500 tabular-nums">
                 {categories.filter((c) => c.active).length} catégories ·{' '}
                 {schoolLevels.filter((l) => l.active).length} classes
               </p>
-            </div>
+            </motion.div>
           </div>
 
           {/* Streamlined Quick Actions Bar */}
@@ -636,7 +656,8 @@ export function AdminDashboardPage() {
                       name="Inscriptions"
                       fill="#1E3A8A"
                       radius={[6, 6, 0, 0]}
-                      isAnimationActive={false}
+                      isAnimationActive={true}
+                      animationDuration={650}
                     />
                   </BarChart>
                 </ResponsiveContainer>
@@ -662,7 +683,8 @@ export function AdminDashboardPage() {
                           innerRadius={38}
                           outerRadius={64}
                           paddingAngle={3}
-                          isAnimationActive={false}
+                          isAnimationActive={true}
+                          animationDuration={650}
                         >
                           {activeStatusData.map((entry, idx) => (
                             <Cell key={entry.name} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
@@ -959,7 +981,6 @@ export function AdminDashboardPage() {
                         aria-label={`Assigner un formateur à ${enr.childName}`}
                         value={enr.trainerId || ''}
                         onChange={(e) => {
-                          if (!e.target.value) return;
                           void adminUpdateEnrollment(enr.id, { trainerId: e.target.value });
                         }}
                         className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium max-w-[180px]"
@@ -2090,7 +2111,78 @@ export function AdminDashboardPage() {
         </form>
       )}
 
+      {/* TAB 8C: DATA BACKUP & EXAMPLE CLEANUP */}
+      {tab === 'settings' && (
+        <div className="mt-2.5 max-w-4xl rounded-xl border border-slate-200 bg-white p-3 sm:p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+            <div>
+              <h3 className="font-display text-sm sm:text-base font-bold text-[#1E3A8A] leading-tight">
+                5. Données, Sauvegarde & Lancement
+              </h3>
+              <p className="text-xs text-slate-600">
+                Exportez vos données à tout moment ou supprimez les données d’exemple avant le lancement.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const snapshot = {
+                  exportedAt: new Date().toISOString(),
+                  settings,
+                  categories,
+                  schoolLevels,
+                  courses,
+                  trainers,
+                  teacherApplications,
+                  registeredUsers,
+                  children,
+                  enrollments,
+                  sessions,
+                  certificates,
+                };
+                const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
+                  type: 'application/json;charset=utf-8',
+                });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `savoirchezvous-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                addToast('success', 'Sauvegarde JSON téléchargée.');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-800 min-h-[36px]"
+            >
+              <Download className="w-4 h-4 text-[#1E3A8A]" aria-hidden="true" />
+              <span>Exporter sauvegarde (.json)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setConfirmDelete({
+                  title: 'Supprimer les données d’exemple ?',
+                  description:
+                    'Les élèves, inscriptions, candidatures et certificats de démonstration initiaux seront supprimés. Vos formations et vraies inscriptions seront conservées.',
+                  onConfirm: async () => {
+                    await adminCleanupDemoData();
+                  },
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50/60 hover:bg-red-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-red-700 min-h-[36px]"
+            >
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
+              <span>Supprimer les données d’exemple</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       </motion.div>
+      </AnimatePresence>
 
       {/* PERSON PROFILE MODAL */}
       <MotionModal
@@ -3025,25 +3117,27 @@ export function AdminDashboardPage() {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              const targetCourse = courses.find((c) => c.id === quickEnrollDraft.courseId);
-              if (!targetCourse) {
-                addToast('error', 'Veuillez sélectionner une formation.');
+              const targetCourses = courses.filter((c) =>
+                quickEnrollDraft.courseIds.includes(c.id)
+              );
+              if (targetCourses.length === 0) {
+                addToast('error', 'Veuillez sélectionner au moins une formation.');
                 return;
               }
               setQuickEnrollSaving(true);
-              const created = await createEnrollmentFlow({
+              const created = await createMultiEnrollmentFlow({
                 firstName: quickEnrollDraft.firstName,
                 lastName: quickEnrollDraft.lastName,
                 phone: quickEnrollDraft.phone,
                 schoolLevel: quickEnrollDraft.schoolLevel,
-                course: targetCourse,
+                courses: targetCourses,
                 address: quickEnrollDraft.address,
                 preferredSchedule: quickEnrollDraft.preferredSchedule,
                 contactEmail: quickEnrollDraft.contactEmail || undefined,
                 asClientLead: true,
               });
               setQuickEnrollSaving(false);
-              if (created) {
+              if (created && created.length > 0) {
                 setQuickEnrollDraft(null);
                 setTab('enrollments');
               }
@@ -3154,24 +3248,51 @@ export function AdminDashboardPage() {
             </div>
 
             <div>
-              <label htmlFor="qe-course" className="block text-xs font-medium text-slate-600 mb-0.5">
-                Formation choisie
-              </label>
-              <select
-                id="qe-course"
-                required
-                value={quickEnrollDraft.courseId}
-                onChange={(e) =>
-                  setQuickEnrollDraft({ ...quickEnrollDraft, courseId: e.target.value })
-                }
-                className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm bg-white"
-              >
-                {courses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title} ({formatCurrency(c.price, settings.currency)})
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center justify-between mb-1">
+                <span className="block text-xs font-medium text-slate-600">
+                  Formation(s) choisie(s) ({quickEnrollDraft.courseIds.length})
+                </span>
+                {quickEnrollDraft.courseIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setQuickEnrollDraft({ ...quickEnrollDraft, courseIds: [] })}
+                    className="text-[11px] font-medium text-slate-500 hover:text-red-600"
+                  >
+                    Tout décocher
+                  </button>
+                )}
+              </div>
+              <div className="max-h-36 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100 bg-white">
+                {courses.map((c) => {
+                  const checked = quickEnrollDraft.courseIds.includes(c.id);
+                  return (
+                    <label
+                      key={c.id}
+                      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs cursor-pointer transition-colors ${
+                        checked ? 'bg-blue-50/70 text-[#1E3A8A] font-semibold' : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            const nextIds = checked
+                              ? quickEnrollDraft.courseIds.filter((id) => id !== c.id)
+                              : [...quickEnrollDraft.courseIds, c.id];
+                            setQuickEnrollDraft({ ...quickEnrollDraft, courseIds: nextIds });
+                          }}
+                          className="rounded border-slate-300 text-[#1E3A8A]"
+                        />
+                        <span className="truncate">{c.title}</span>
+                      </span>
+                      <span className="shrink-0 tabular-nums text-[11px] text-slate-500">
+                        {formatCurrency(c.price, settings.currency)}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
 
             <div>
@@ -3181,7 +3302,7 @@ export function AdminDashboardPage() {
               <input
                 id="qe-addr"
                 required
-                minLength={3}
+                minLength={5}
                 maxLength={250}
                 type="text"
                 placeholder="Ex : Cocody Angré 8ème Tranche"
@@ -3478,6 +3599,15 @@ export function AdminDashboardPage() {
               e.preventDefault();
               const matchedTrainer = trainers.find((t) => t.id === editingEnrollment.trainerId);
               const matchedCourse = courses.find((c) => c.id === editingEnrollment.courseId);
+              const totalSessions = Math.max(1, Number(editingEnrollment.totalSessions) || 1);
+              const completedSessions = Math.max(
+                0,
+                Math.min(totalSessions, Number(editingEnrollment.completedSessions) || 0)
+              );
+              const progressPercent = Math.max(
+                0,
+                Math.min(100, Number(editingEnrollment.progressPercent) || 0)
+              );
               const ok = await adminEditEnrollment(editingEnrollment.id, {
                 childName: editingEnrollment.childName,
                 parentName: editingEnrollment.parentName,
@@ -3491,12 +3621,12 @@ export function AdminDashboardPage() {
                 status: editingEnrollment.status,
                 paymentStatus: editingEnrollment.paymentStatus,
                 paymentMethod: editingEnrollment.paymentMethod,
-                trainerId: editingEnrollment.trainerId || undefined,
-                trainerUserId: matchedTrainer?.userId || matchedTrainer?.id || undefined,
-                trainerName: matchedTrainer?.fullName || undefined,
-                completedSessions: Number(editingEnrollment.completedSessions),
-                totalSessions: Number(editingEnrollment.totalSessions),
-                progressPercent: Number(editingEnrollment.progressPercent),
+                trainerId: matchedTrainer ? matchedTrainer.id : '',
+                trainerUserId: matchedTrainer ? matchedTrainer.userId || matchedTrainer.id : '',
+                trainerName: matchedTrainer ? matchedTrainer.fullName : '',
+                completedSessions,
+                totalSessions,
+                progressPercent,
                 trainerNotes: editingEnrollment.trainerNotes || '',
               });
               if (ok) setEditingEnrollment(null);

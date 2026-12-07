@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Clock } from 'lucide-react';
+import { ArrowRight, Check, Clock, Plus } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useAppStore } from '../store/useAppStore';
 import { formatCurrency } from '../utils/businessRules';
 import { SafeImage } from '../components/ui/SafeImage';
+import { CourseSelectionBar } from '../components/ui/CourseSelectionBar';
 import {
+  EASE_PRO,
   MotionCardItem,
+  MotionCounter,
   MotionPage,
+  MotionSplitHeading,
   MotionStaggerList,
+  SPRING_SNAPPY,
   SPRING_TAB,
 } from '../components/ui/MotionPrimitives';
 
@@ -16,6 +21,8 @@ export function HomePage() {
   const courses = useAppStore((s) => s.courses).filter((c) => c.active);
   const storeCategories = useAppStore((s) => s.categories).filter((c) => c.active);
   const settings = useAppStore((s) => s.settings);
+  const draftCourseIds = useAppStore((s) => s.draftCourseIds);
+  const toggleDraftCourseId = useAppStore((s) => s.toggleDraftCourseId);
 
   const [activeTab, setActiveTab] = useState<string>('Toutes');
 
@@ -40,26 +47,37 @@ export function HomePage() {
   return (
     <MotionPage className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 space-y-4">
       {/* Unified Header & Category Tabs */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-slate-200 pb-3">
-        <h1 className="font-display text-xl sm:text-2xl font-bold text-[#1E3A8A] leading-tight">
-          Nos formations
-        </h1>
+      <div className="relative flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-slate-200/80 pb-3">
+        <MotionSplitHeading>
+          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#1E3A8A] leading-tight">
+            Nos formations
+          </h1>
+        </MotionSplitHeading>
+        <motion.span
+          aria-hidden="true"
+          initial={{ scaleX: 0 }}
+          animate={{ scaleX: 1 }}
+          transition={{ duration: 0.65, ease: EASE_PRO, delay: 0.1 }}
+          className="pointer-events-none absolute bottom-0 left-0 h-[2px] w-28 origin-left bg-gradient-to-r from-[#1E3A8A] via-[#F97316] to-transparent rounded-full"
+        />
 
         <div
           role="tablist"
           aria-label="Filtrer les formations"
-          className="flex items-center gap-5 overflow-x-auto no-scrollbar"
+          className="flex items-center gap-5 overflow-x-auto no-scrollbar snap-x"
         >
           {categoryTabs.map((cat) => {
             const active = activeTab === cat;
             return (
-              <button
+              <motion.button
                 key={cat}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                whileTap={{ scale: 0.94 }}
+                transition={SPRING_SNAPPY}
                 onClick={() => setActiveTab(cat)}
-                className={`relative pb-1.5 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                className={`relative snap-start min-h-[40px] inline-flex items-center pb-1.5 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
                   active ? 'text-[#1E3A8A]' : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
@@ -71,7 +89,7 @@ export function HomePage() {
                     className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-[#F97316]"
                   />
                 )}
-              </button>
+              </motion.button>
             );
           })}
         </div>
@@ -94,14 +112,24 @@ export function HomePage() {
             >
               <Link
                 to={`/formations/${course.id}`}
-                className="block aspect-[16/9] overflow-hidden bg-slate-100"
+                className="card-img-gleam relative block aspect-[16/9] overflow-hidden bg-slate-100"
               >
                 <SafeImage
                   src={course.imageUrl}
                   alt={course.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
+                  className="w-full h-full object-cover group-hover:scale-108 transition-transform duration-500 ease-out"
                   fallbackTitle={course.title}
                 />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#1E3A8A]/35 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute bottom-2.5 right-2.5 inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/95 text-[#1E3A8A] shadow-md opacity-0 translate-y-2 scale-90 group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100 transition-all duration-300 ease-out"
+                >
+                  <ArrowRight className="w-4 h-4" />
+                </span>
               </Link>
 
               <div className="p-4 flex flex-col flex-1">
@@ -131,7 +159,10 @@ export function HomePage() {
                 <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                   <div>
                     <p className="font-display text-base font-bold text-[#1E3A8A] tabular-nums">
-                      {formatCurrency(course.price, settings.currency)}
+                      <MotionCounter
+                        value={course.price}
+                        formatter={(v) => formatCurrency(v, settings.currency)}
+                      />
                     </p>
                     <p className="text-[11px] text-slate-500 inline-flex items-center gap-1 tabular-nums">
                       <Clock className="w-3 h-3" aria-hidden="true" />
@@ -141,12 +172,48 @@ export function HomePage() {
                     </p>
                   </div>
 
-                  <Link
-                    to={`/inscrire?course=${course.id}`}
-                    className="btn-pro rounded-xl bg-[#F97316] hover:bg-orange-600 px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0"
-                  >
-                    S’inscrire
-                  </Link>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.92 }}
+                      transition={SPRING_SNAPPY}
+                      onClick={() => toggleDraftCourseId(course.id)}
+                      aria-pressed={draftCourseIds.includes(course.id)}
+                      aria-label={
+                        draftCourseIds.includes(course.id)
+                          ? `Retirer ${course.title} de la sélection`
+                          : `Ajouter ${course.title} à la sélection`
+                      }
+                      title={
+                        draftCourseIds.includes(course.id)
+                          ? 'Retirer de la sélection'
+                          : 'Sélectionner plusieurs formations'
+                      }
+                      className={`inline-flex items-center justify-center rounded-xl border w-9 h-9 transition-colors ${
+                        draftCourseIds.includes(course.id)
+                          ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white shadow-xs'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-[#1E3A8A] hover:text-[#1E3A8A]'
+                      }`}
+                    >
+                      {draftCourseIds.includes(course.id) ? (
+                        <Check className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Plus className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </motion.button>
+                    <Link
+                      to={
+                        draftCourseIds.length > 0
+                          ? `/inscrire?courses=${encodeURIComponent(
+                              Array.from(new Set([...draftCourseIds, course.id])).join(',')
+                            )}`
+                          : `/inscrire?course=${course.id}`
+                      }
+                      className="btn-pro rounded-xl bg-[#F97316] hover:bg-orange-600 px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0"
+                    >
+                      S’inscrire
+                    </Link>
+                  </div>
                 </div>
               </div>
             </MotionCardItem>
@@ -158,13 +225,17 @@ export function HomePage() {
         <div className="flex justify-end pt-1">
           <Link
             to="/catalogue"
-            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#1E3A8A] hover:text-[#F97316] transition-colors"
+            className="group/all inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#1E3A8A] hover:text-[#F97316] transition-colors"
           >
             <span>Voir tout le catalogue</span>
-            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            <ArrowRight
+              className="w-4 h-4 transition-transform duration-200 group-hover/all:translate-x-1"
+              aria-hidden="true"
+            />
           </Link>
         </div>
       )}
+      <CourseSelectionBar />
     </MotionPage>
   );
 }

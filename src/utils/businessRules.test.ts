@@ -121,11 +121,14 @@ test('calculateAgeFromBirthDate computes exact age before and after birthday', (
   assert.equal(calculateAgeFromBirthDate('2016-06-20', ref), 9);
 });
 
-test('filterCourses filters by active flag, category, age, and maxPrice', () => {
+test('filterCourses filters by active flag, category, age, maxPrice, and accent-insensitive title/category search', () => {
   assert.equal(filterCourses(sampleCourses, { onlyActive: true }).length, 1);
   assert.equal(filterCourses(sampleCourses, { age: 11 }).length, 2);
   assert.equal(filterCourses(sampleCourses, { age: 9, maxPrice: 50000 }).length, 1);
   assert.equal(filterCourses(sampleCourses, { category: 'Robotique' }).length, 1);
+  assert.equal(filterCourses(sampleCourses, { search: 'initiation scratch' }).length, 1);
+  assert.equal(filterCourses(sampleCourses, { search: 'Code & Logique' }).length, 1);
+  assert.equal(filterCourses(sampleCourses, { search: 'intermediaire arduino' }).length, 1);
 });
 
 test('filterAndSortEnrollments filters by query and sorts correctly', () => {
@@ -241,7 +244,15 @@ test('computeTrainerMetrics summarizes unique students, active trainings, sessio
   assert.equal(empty.averageProgress, 0);
 });
 
-import { buildPhoneLinks, deriveShortDescription, inferCourseAgeBounds, isValidPhoneNumber } from './businessRules';
+import {
+  buildPhoneLinks,
+  computeSelectedCoursesSummary,
+  createNumericApplicantId,
+  createUniqueId,
+  deriveShortDescription,
+  inferCourseAgeBounds,
+  isValidPhoneNumber,
+} from './businessRules';
 
 test('deriveShortDescription normalizes whitespace and truncates cleanly at word boundary', () => {
   assert.equal(deriveShortDescription('  Cours   pratique de mathématiques  ', 280), 'Cours pratique de mathématiques');
@@ -282,3 +293,29 @@ test('buildPhoneLinks produces tel, sms, and WhatsApp links cleanly', () => {
   assert.equal(links.whatsappHref, 'https://wa.me/22370123456?text=Bonjour');
   assert.equal(buildPhoneLinks('123'), null);
 });
+
+test('createUniqueId and createNumericApplicantId produce valid collision-free Firestore IDs', () => {
+  const ids = new Set(Array.from({ length: 20 }, () => createUniqueId('enr')));
+  assert.equal(ids.size, 20);
+  for (const id of ids) {
+    assert.match(id, /^enr_[a-zA-Z0-9_-]+$/);
+  }
+
+  const applicantId = createNumericApplicantId();
+  assert.match(applicantId, /^inscrit_[0-9]+$/);
+});
+
+test('computeSelectedCoursesSummary totals multiple selected courses and applies homeFee once', () => {
+  const summary = computeSelectedCoursesSummary(sampleCourses, 5000);
+  assert.equal(summary.count, 2);
+  assert.equal(summary.coursesTotal, 120000);
+  assert.equal(summary.homeFee, 5000);
+  assert.equal(summary.grandTotal, 125000);
+  assert.equal(summary.totalHours, 28);
+  assert.equal(summary.totalSessions, 18);
+
+  const empty = computeSelectedCoursesSummary([], 5000);
+  assert.equal(empty.count, 0);
+  assert.equal(empty.grandTotal, 0);
+});
+

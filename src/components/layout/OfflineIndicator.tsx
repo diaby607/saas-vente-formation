@@ -13,7 +13,7 @@ export function OfflineIndicator() {
     return (
       <div
         role="status"
-        className="fixed bottom-3 left-3 sm:bottom-4 sm:left-4 z-40 max-w-[calc(100vw-11rem)] sm:max-w-md flex items-center gap-2 rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-medium text-white shadow-lg"
+        className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] left-3 md:bottom-4 md:left-4 z-40 max-w-[calc(100vw-10rem)] sm:max-w-md flex items-center gap-2 rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-medium text-white shadow-lg"
       >
         <WifiOff className="w-4 h-4 text-orange-400 shrink-0" aria-hidden="true" />
         <span className="truncate sm:whitespace-normal">
@@ -27,7 +27,7 @@ export function OfflineIndicator() {
   return (
     <div
       role="status"
-      className="fixed bottom-3 left-3 sm:bottom-4 sm:left-4 z-40 max-w-[calc(100vw-11rem)] sm:max-w-md flex flex-wrap items-center gap-2 rounded-xl bg-[#1E3A8A] px-3 py-2 text-xs font-medium text-white shadow-lg"
+      className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] left-3 md:bottom-4 md:left-4 z-40 max-w-[calc(100vw-10rem)] sm:max-w-md flex flex-wrap items-center gap-2 rounded-xl bg-[#1E3A8A] px-3 py-2 text-xs font-medium text-white shadow-lg"
     >
       <span className="tabular-nums">{pendingSyncCount} en attente</span>
       <button

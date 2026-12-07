@@ -11,6 +11,7 @@ import { auth, googleProvider } from '../services/firebase';
 import {
   createCertificateDoc,
   createEnrollmentWithChildBatch,
+  createMultiEnrollmentsBatch,
   createNotificationDoc,
   createSessionDoc,
   createTeacherApplicationDoc,
@@ -80,6 +81,8 @@ import type {
 } from '../types/domain';
 import {
   calculateProgressPercent,
+  createNumericApplicantId,
+  createUniqueId,
   generateCertificateNumber,
   getStatusLabel,
   isValidPhoneNumber,
@@ -243,6 +246,7 @@ interface AppStore {
   certificates: CertificateRecord[];
   notifications: AppNotification[];
   settings: SiteSettings;
+  draftCourseIds: string[];
   toasts: ToastItem[];
   pendingSyncCount: number;
 
@@ -250,6 +254,9 @@ interface AppStore {
   syncOfflineQueue: () => Promise<number>;
   addToast: (type: ToastItem['type'], message: string) => void;
   removeToast: (id: string) => void;
+  toggleDraftCourseId: (courseId: string) => void;
+  setDraftCourseIds: (courseIds: string[]) => void;
+  clearDraftCourseIds: () => void;
 
   loginAdminWithCredentials: (username: string, login: string) => Promise<boolean>;
   adminUpdateCredentials: (params: { newUsername?: string; newLogin?: string }) => Promise<boolean>;
@@ -263,6 +270,20 @@ interface AppStore {
   }) => Promise<boolean>;
   enterDemoMode: (role: UserRole) => void;
   logout: () => Promise<void>;
+
+  createMultiEnrollmentFlow: (input: {
+    firstName: string;
+    lastName: string;
+    birthDate?: string;
+    schoolLevel: string;
+    courses: Course[];
+    address: string;
+    preferredSchedule: string;
+    phone: string;
+    contactEmail?: string;
+    paymentMethod?: PaymentMethod;
+    asClientLead?: boolean;
+  }) => Promise<Enrollment[] | null>;
 
   createEnrollmentFlow: (input: {
     firstName: string;
@@ -343,6 +364,7 @@ interface AppStore {
   adminDeleteTeacherApplication: (appId: string) => Promise<boolean>;
   adminSaveSettings: (settings: SiteSettings) => Promise<boolean>;
   adminSeedFirebaseCatalog: () => Promise<void>;
+  adminCleanupDemoData: () => Promise<boolean>;
   markNotificationRead: (notifId: string) => Promise<void>;
 }
 
@@ -374,6 +396,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   certificates: initialDemoMode ? initialSandbox.certificates : [],
   notifications: initialDemoMode ? initialSandbox.notifications : [],
   settings: initialSandbox.settings,
+  draftCourseIds: [],
   toasts: [],
   pendingSyncCount: loadOfflineQueue().length + loadOfflineTeacherQueue().length,
 
@@ -460,8 +483,28 @@ export const useAppStore = create<AppStore>((set, get) => ({
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
   },
 
+  toggleDraftCourseId: (courseId) => {
+    set((s) => {
+      const exists = s.draftCourseIds.includes(courseId);
+      return {
+        draftCourseIds: exists
+          ? s.draftCourseIds.filter((id) => id !== courseId)
+          : [...s.draftCourseIds, courseId],
+      };
+    });
+  },
+
+  setDraftCourseIds: (courseIds) => {
+    set({ draftCourseIds: Array.from(new Set(courseIds)) });
+  },
+
+  clearDraftCourseIds: () => {
+    set({ draftCourseIds: [] });
+  },
+
   init: () => {
     let roleUnsubs: (() => void)[] = [];
+    let expressBackendActive = false;
 
     // Hydrate public catalog, categories, school levels & settings from Express server
     void apiFetch<{
@@ -471,6 +514,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       settings: SiteSettings;
     }>('/api/public-state')
       .then((pub) => {
+        expressBackendActive = true;
         if (get().isDemoMode) return;
         set((s) => ({
           courses: Array.isArray(pub.courses) ? pub.courses : s.courses,
@@ -488,7 +532,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
         if (liveCourses.length > 0) {
           liveCoursesHydrated = true;
         }
-        if (get().isDemoMode) return;
+        const st = get();
+        if (st.isDemoMode || st.adminToken || (expressBackendActive && !st.isLiveFirebase)) return;
         if (liveCourses.length > 0 || liveCoursesHydrated) {
           set({ courses: liveCourses });
           saveSandboxState({ ...loadSandboxState(), courses: liveCourses });
@@ -504,7 +549,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
         if (liveCategories.length > 0) {
           liveCategoriesHydrated = true;
         }
-        if (get().isDemoMode) return;
+        const st = get();
+        if (st.isDemoMode || st.adminToken || (expressBackendActive && !st.isLiveFirebase)) return;
         if (liveCategories.length > 0 || liveCategoriesHydrated) {
           set({ categories: liveCategories });
           saveSandboxState({ ...loadSandboxState(), categories: liveCategories });
@@ -520,7 +566,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
         if (liveLevels.length > 0) {
           liveLevelsHydrated = true;
         }
-        if (get().isDemoMode) return;
+        const st = get();
+        if (st.isDemoMode || st.adminToken || (expressBackendActive && !st.isLiveFirebase)) return;
         if (liveLevels.length > 0 || liveLevelsHydrated) {
           set({ schoolLevels: liveLevels });
           saveSandboxState({ ...loadSandboxState(), schoolLevels: liveLevels });
@@ -532,7 +579,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
     );
 
     const unsubSettings = subscribeSiteSettings((liveSettings) => {
-      if (get().isDemoMode || !liveSettings) return;
+      const st = get();
+      if (st.isDemoMode || st.adminToken || !liveSettings || (expressBackendActive && !st.isLiveFirebase)) return;
       set((s) => {
         const merged = { ...s.settings, ...liveSettings };
         saveSandboxState({ ...loadSandboxState(), settings: merged });
@@ -880,8 +928,15 @@ export const useAppStore = create<AppStore>((set, get) => ({
     get().addToast('info', 'Vous êtes déconnecté.');
   },
 
-  createEnrollmentFlow: async (input) => {
+  createMultiEnrollmentFlow: async (input) => {
     const state = get();
+    const targetCourses = Array.from(
+      new Map(input.courses.map((c) => [c.id, c])).values()
+    );
+    if (targetCourses.length === 0) {
+      state.addToast('error', 'Veuillez sélectionner au moins une formation.');
+      return null;
+    }
     if (!isValidPhoneNumber(input.phone)) {
       state.addToast(
         'error',
@@ -889,15 +944,19 @@ export const useAppStore = create<AppStore>((set, get) => ({
       );
       return null;
     }
+
     const nowIso = new Date().toISOString();
     const fullName = `${input.firstName.trim()} ${input.lastName.trim()}`.trim();
     const authUid = !state.isDemoMode ? auth.currentUser?.uid : state.user?.uid;
 
     const applicantUser: AppUser =
-      !input.asClientLead && state.user && (state.isDemoMode || authUid === state.user.uid)
+      !input.asClientLead &&
+      state.user &&
+      state.user.role !== 'admin' &&
+      (state.isDemoMode || authUid === state.user.uid)
         ? state.user
         : {
-            uid: `inscrit_${Date.now()}`,
+            uid: createNumericApplicantId(),
             email: input.contactEmail?.trim() || 'contact@demande-client.fr',
             displayName: fullName,
             phone: input.phone.trim(),
@@ -907,10 +966,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
             updatedAt: nowIso,
           };
 
-    const stamp = Date.now();
-    const childId = `child_${stamp}`;
-    const enrollmentId = `enr_${stamp}`;
-
+    const childId = createUniqueId('child');
     const newChild: ChildProfile = {
       id: childId,
       parentId: applicantUser.uid,
@@ -921,34 +977,38 @@ export const useAppStore = create<AppStore>((set, get) => ({
       createdAt: nowIso,
     };
 
-    const newEnrollment: Enrollment = {
-      id: enrollmentId,
+    const newEnrollments: Enrollment[] = targetCourses.map((course, idx) => ({
+      id: createUniqueId('enr'),
       parentId: applicantUser.uid,
       parentName: applicantUser.displayName,
       parentEmail: input.contactEmail?.trim() || applicantUser.email,
       childId,
       childName: fullName,
-      courseId: input.course.id,
-      courseTitle: input.course.title,
+      courseId: course.id,
+      courseTitle: course.title,
       address: input.address.trim(),
       preferredSchedule: input.preferredSchedule.trim(),
       phone: input.phone.trim(),
       status: 'en_attente',
       paymentStatus: 'en_attente',
       paymentMethod: input.paymentMethod ?? 'especes',
-      amount: input.course.price + (state.settings.homeFee || 0),
+      amount: course.price + (idx === 0 ? state.settings.homeFee || 0 : 0),
       progressPercent: 0,
       completedSessions: 0,
-      totalSessions: input.course.sessionsCount,
+      totalSessions: course.sessionsCount,
       createdAt: nowIso,
       updatedAt: nowIso,
-    };
+    }));
 
+    const courseTitlesLabel = targetCourses.map((c) => c.title).join(', ');
     const newNotif: AppNotification = {
-      id: `notif_${stamp}`,
+      id: createUniqueId('notif'),
       userId: applicantUser.uid,
-      title: 'Demande d’inscription enregistrée',
-      message: `La demande pour ${newEnrollment.childName} (${input.course.title}) a bien été transmise. Notre équipe vous contactera rapidement.`,
+      title:
+        newEnrollments.length > 1
+          ? `${newEnrollments.length} demandes d’inscription enregistrées`
+          : 'Demande d’inscription enregistrée',
+      message: `La demande pour ${fullName} (${courseTitlesLabel}) a bien été transmise. Notre équipe vous contactera rapidement.`,
       read: false,
       createdAt: nowIso,
     };
@@ -963,7 +1023,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
         ...existingSandbox,
         registeredUsers: nextUsers,
         children: [newChild, ...state.children],
-        enrollments: [newEnrollment, ...state.enrollments],
+        enrollments: [...newEnrollments, ...state.enrollments],
         notifications: [newNotif, ...state.notifications],
       };
       saveSandboxState(nextState);
@@ -973,32 +1033,44 @@ export const useAppStore = create<AppStore>((set, get) => ({
         enrollments: nextState.enrollments,
         notifications: nextState.notifications,
       });
-      get().addToast('success', 'Demande enregistrée (aperçu local).');
-      return newEnrollment;
+      get().addToast(
+        'success',
+        newEnrollments.length > 1
+          ? `${newEnrollments.length} inscriptions enregistrées (aperçu local).`
+          : 'Demande enregistrée (aperçu local).'
+      );
+      return newEnrollments;
     }
 
     const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
     if (isOffline) {
-      const updatedQueue = enqueueOfflineEnrollment({
-        child: newChild,
-        enrollment: newEnrollment,
-        notification: newNotif,
-      });
+      let updatedQueue = loadOfflineQueue();
+      for (const enr of newEnrollments) {
+        updatedQueue = enqueueOfflineEnrollment({
+          child: newChild,
+          enrollment: enr,
+          notification: newNotif,
+        });
+      }
       set({ pendingSyncCount: updatedQueue.length + loadOfflineTeacherQueue().length });
       get().addToast(
         'info',
         'Enregistrée hors ligne ! Votre demande sera synchronisée automatiquement dès le retour d’internet.'
       );
-      return newEnrollment;
+      return newEnrollments;
     }
 
     if (state.adminToken) {
       try {
-        const res = await apiFetch<{ ok: boolean; child: ChildProfile; enrollment: Enrollment }>(
-          '/api/admin/enrollments',
+        const res = await apiFetch<{
+          ok: boolean;
+          child: ChildProfile;
+          enrollments: Enrollment[];
+        }>(
+          '/api/admin/enrollments/batch',
           {
             method: 'POST',
-            body: JSON.stringify({ child: newChild, enrollment: newEnrollment }),
+            body: JSON.stringify({ child: newChild, enrollments: newEnrollments }),
           },
           state.adminToken
         );
@@ -1007,11 +1079,16 @@ export const useAppStore = create<AppStore>((set, get) => ({
           return {
             registeredUsers: userExists ? s.registeredUsers : [applicantUser, ...s.registeredUsers],
             children: [res.child, ...s.children],
-            enrollments: [res.enrollment, ...s.enrollments],
+            enrollments: [...res.enrollments, ...s.enrollments],
           };
         });
-        get().addToast('success', 'Inscription ajoutée.');
-        return res.enrollment;
+        get().addToast(
+          'success',
+          res.enrollments.length > 1
+            ? `${res.enrollments.length} inscriptions ajoutées.`
+            : 'Inscription ajoutée.'
+        );
+        return res.enrollments;
       } catch (error) {
         get().addToast('error', formatActionError(error, 'Impossible d’ajouter l’inscription.'));
         return null;
@@ -1021,16 +1098,16 @@ export const useAppStore = create<AppStore>((set, get) => ({
     try {
       let persisted = false;
       try {
-        await apiFetch('/api/public/enrollments', {
+        await apiFetch('/api/public/enrollments/batch', {
           method: 'POST',
-          body: JSON.stringify({ child: newChild, enrollment: newEnrollment }),
+          body: JSON.stringify({ child: newChild, enrollments: newEnrollments }),
         });
         persisted = true;
       } catch {
         // Fallback to Firestore below
       }
       if (state.isLiveFirebase || !persisted) {
-        await createEnrollmentWithChildBatch(newChild, newEnrollment);
+        await createMultiEnrollmentsBatch(newChild, newEnrollments);
         if (auth.currentUser) {
           try {
             await createNotificationDoc(newNotif);
@@ -1039,21 +1116,29 @@ export const useAppStore = create<AppStore>((set, get) => ({
           }
         }
       }
-      get().addToast('success', 'Demande envoyée ! Notre équipe vous contactera très rapidement.');
-      return newEnrollment;
+      get().addToast(
+        'success',
+        newEnrollments.length > 1
+          ? `${newEnrollments.length} demandes envoyées ! Notre équipe vous contactera très rapidement.`
+          : 'Demande envoyée ! Notre équipe vous contactera très rapidement.'
+      );
+      return newEnrollments;
     } catch (error) {
       if (isTransientNetworkError(error)) {
-        const updatedQueue = enqueueOfflineEnrollment({
-          child: newChild,
-          enrollment: newEnrollment,
-          notification: newNotif,
-        });
+        let updatedQueue = loadOfflineQueue();
+        for (const enr of newEnrollments) {
+          updatedQueue = enqueueOfflineEnrollment({
+            child: newChild,
+            enrollment: enr,
+            notification: newNotif,
+          });
+        }
         set({ pendingSyncCount: updatedQueue.length + loadOfflineTeacherQueue().length });
         get().addToast(
           'info',
           'Connexion instable : demande sauvegardée localement pour synchronisation.'
         );
-        return newEnrollment;
+        return newEnrollments;
       }
       get().addToast(
         'error',
@@ -1061,6 +1146,23 @@ export const useAppStore = create<AppStore>((set, get) => ({
       );
       return null;
     }
+  },
+
+  createEnrollmentFlow: async (input) => {
+    const created = await get().createMultiEnrollmentFlow({
+      firstName: input.firstName,
+      lastName: input.lastName,
+      birthDate: input.birthDate,
+      schoolLevel: input.schoolLevel,
+      courses: [input.course],
+      address: input.address,
+      preferredSchedule: input.preferredSchedule,
+      phone: input.phone,
+      contactEmail: input.contactEmail,
+      paymentMethod: input.paymentMethod,
+      asClientLead: input.asClientLead,
+    });
+    return created?.[0] ?? null;
   },
 
   submitTeacherApplication: async (input) => {
@@ -1074,7 +1176,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     }
     const nowIso = new Date().toISOString();
     const newApp: TeacherApplication = {
-      id: `tapp_${Date.now()}`,
+      id: createUniqueId('tapp'),
       fullName: input.fullName.trim(),
       phone: input.phone.trim(),
       ...(input.email?.trim() ? { email: input.email.trim() } : {}),
@@ -1157,7 +1259,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const nowIso = new Date().toISOString();
 
     const newSession: TrainingSession = {
-      id: `sess_${Date.now()}`,
+      id: createUniqueId('sess'),
       enrollmentId: target.id,
       parentId: target.parentId,
       trainerId: target.trainerUserId ?? state.user?.uid ?? 'demo_trainer_uid',
@@ -1173,7 +1275,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     };
 
     const notif: AppNotification = {
-      id: `notif_${Date.now()}`,
+      id: createUniqueId('notif'),
       userId: target.parentId,
       title: `Séance ${nextCompleted}/${target.totalSessions} effectuée`,
       message: `${target.trainerName ?? 'Votre formateur'} a validé la séance ${nextCompleted} pour ${target.childName}.`,
@@ -1284,7 +1386,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     };
 
     const notif: AppNotification = {
-      id: `notif_${Date.now()}`,
+      id: createUniqueId('notif'),
       userId: target.parentId,
       title: 'Formation terminée : Certificat généré !',
       message: `${target.childName} a terminé "${target.courseTitle}". Le certificat ${certNumber} est prêt au téléchargement.`,
@@ -1381,17 +1483,49 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const target = state.enrollments.find((e) => e.id === enrollmentId);
     if (!target) return false;
 
-    const trainer = updates.trainerId
-      ? state.trainers.find((t) => t.id === updates.trainerId)
-      : undefined;
+    const clearingTrainer = updates.trainerId === '';
+    const trainer =
+      updates.trainerId && updates.trainerId !== ''
+        ? state.trainers.find((t) => t.id === updates.trainerId)
+        : undefined;
 
     const nowIso = new Date().toISOString();
     const nextStatus = updates.status ?? target.status;
+    const isCompleting = target.status !== 'terminee' && nextStatus === 'terminee';
+    const autoCertNumber = isCompleting
+      ? target.certificateNumber || generateCertificateNumber(target.id)
+      : target.certificateNumber;
 
-    const notif: AppNotification | null =
-      updates.status && updates.status !== target.status
+    const autoCert: CertificateRecord | null = isCompleting && autoCertNumber
+      ? {
+          certificateNumber: autoCertNumber,
+          enrollmentId: target.id,
+          parentId: target.parentId,
+          childName: target.childName,
+          courseTitle: target.courseTitle,
+          trainerName: trainer?.fullName || (clearingTrainer ? undefined : target.trainerName) || state.settings.directorName || 'Équipe pédagogique',
+          issuedAtLabel: new Date().toLocaleDateString('fr-FR', {
+            day: '2-digit',
+            month: 'long',
+            year: 'numeric',
+          }),
+          valid: true,
+          createdAt: nowIso,
+        }
+      : null;
+
+    const notif: AppNotification | null = isCompleting && autoCertNumber
+      ? {
+          id: createUniqueId('notif'),
+          userId: target.parentId,
+          title: 'Certificat officiel disponible !',
+          message: `Félicitations ! Le certificat de ${target.childName} pour "${target.courseTitle}" (${autoCertNumber}) est prêt au téléchargement.`,
+          read: false,
+          createdAt: nowIso,
+        }
+      : updates.status && updates.status !== target.status
         ? {
-            id: `notif_${Date.now()}`,
+            id: createUniqueId('notif'),
             userId: target.parentId,
             title: `Statut mis à jour : ${getStatusLabel(nextStatus)}`,
             message: `L’inscription de ${target.childName} (${target.courseTitle}) est désormais "${getStatusLabel(nextStatus)}".`,
@@ -1400,10 +1534,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
           }
         : trainer
           ? {
-              id: `notif_${Date.now()}`,
+              id: createUniqueId('notif'),
               userId: target.parentId,
-              title: 'Formateur assigné à votre enfant',
-              message: `${trainer.fullName} (${trainer.specialty}) a été assigné pour accompagner ${target.childName} à domicile.`,
+              title: 'Formateur assigné',
+              message: `${trainer.fullName} (${trainer.specialty}) a été assigné pour accompagner ${target.childName}.`,
               read: false,
               createdAt: nowIso,
             }
@@ -1411,26 +1545,39 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
     if (state.adminToken) {
       try {
-        const res = await apiFetch<{ ok: boolean; enrollment: Enrollment }>(
+        const res = await apiFetch<{
+          ok: boolean;
+          enrollment: Enrollment;
+          certificate?: CertificateRecord;
+          notification?: AppNotification;
+        }>(
           `/api/admin/enrollments/${encodeURIComponent(enrollmentId)}`,
           {
             method: 'PUT',
             body: JSON.stringify({
               ...(updates.status ? { status: updates.status } : {}),
               ...(updates.paymentStatus ? { paymentStatus: updates.paymentStatus } : {}),
-              ...(trainer
-                ? {
-                    trainerId: trainer.id,
-                    trainerUserId: trainer.userId || trainer.id,
-                    trainerName: trainer.fullName,
-                  }
-                : {}),
+              ...(clearingTrainer
+                ? { trainerId: '', trainerUserId: '', trainerName: '' }
+                : trainer
+                  ? {
+                      trainerId: trainer.id,
+                      trainerUserId: trainer.userId || trainer.id,
+                      trainerName: trainer.fullName,
+                    }
+                  : {}),
             }),
           },
           state.adminToken
         );
         set((s) => ({
           enrollments: s.enrollments.map((e) => (e.id === enrollmentId ? res.enrollment : e)),
+          certificates:
+            res.certificate &&
+            !s.certificates.some((c) => c.certificateNumber === res.certificate!.certificateNumber)
+              ? [res.certificate, ...s.certificates]
+              : s.certificates,
+          notifications: res.notification ? [res.notification, ...s.notifications] : s.notifications,
         }));
       } catch (error) {
         get().addToast('error', formatActionError(error, 'Impossible de mettre à jour l’inscription.'));
@@ -1438,16 +1585,28 @@ export const useAppStore = create<AppStore>((set, get) => ({
       }
     } else if (!state.isDemoMode) {
       try {
+        if (autoCert) {
+          await createCertificateDoc(autoCert);
+        }
         await updateEnrollmentDoc(enrollmentId, {
           ...(updates.status ? { status: updates.status } : {}),
           ...(updates.paymentStatus ? { paymentStatus: updates.paymentStatus } : {}),
-          ...(trainer
+          ...(isCompleting
             ? {
-                trainerId: trainer.id,
-                trainerUserId: trainer.userId || trainer.id,
-                trainerName: trainer.fullName,
+                progressPercent: 100,
+                completedSessions: target.totalSessions,
+                certificateNumber: autoCertNumber,
               }
             : {}),
+          ...(clearingTrainer
+            ? { trainerId: '', trainerUserId: '', trainerName: '' }
+            : trainer
+              ? {
+                  trainerId: trainer.id,
+                  trainerUserId: trainer.userId || trainer.id,
+                  trainerName: trainer.fullName,
+                }
+              : {}),
         });
         if (notif) {
           try {
@@ -1461,34 +1620,58 @@ export const useAppStore = create<AppStore>((set, get) => ({
         return false;
       }
     } else {
-      const nextEnrollments = state.enrollments.map((e) =>
-        e.id === enrollmentId
-          ? {
-              ...e,
-              status: nextStatus,
-              paymentStatus: updates.paymentStatus ?? e.paymentStatus,
-              ...(trainer
-                ? {
-                    trainerId: trainer.id,
-                    trainerUserId: trainer.userId || trainer.id,
-                    trainerName: trainer.fullName,
-                  }
-                : {}),
-              updatedAt: nowIso,
-            }
-          : e
-      );
+      const nextEnrollments = state.enrollments.map((e) => {
+        if (e.id !== enrollmentId) return e;
+        const next: Enrollment = {
+          ...e,
+          status: nextStatus,
+          paymentStatus: updates.paymentStatus ?? e.paymentStatus,
+          ...(isCompleting
+            ? {
+                progressPercent: 100,
+                completedSessions: e.totalSessions,
+                certificateNumber: autoCertNumber,
+              }
+            : {}),
+          ...(trainer
+            ? {
+                trainerId: trainer.id,
+                trainerUserId: trainer.userId || trainer.id,
+                trainerName: trainer.fullName,
+              }
+            : {}),
+          updatedAt: nowIso,
+        };
+        if (clearingTrainer) {
+          delete next.trainerId;
+          delete next.trainerUserId;
+          delete next.trainerName;
+        }
+        return next;
+      });
+      const nextCerts =
+        autoCert && !state.certificates.some((c) => c.certificateNumber === autoCert.certificateNumber)
+          ? [autoCert, ...state.certificates]
+          : state.certificates;
       const nextNotifs = notif ? [notif, ...state.notifications] : state.notifications;
       const nextState: SandboxState = {
         ...loadSandboxState(),
         enrollments: nextEnrollments,
+        certificates: nextCerts,
         notifications: nextNotifs,
       };
       saveSandboxState(nextState);
-      set({ enrollments: nextEnrollments, notifications: nextNotifs });
+      set({ enrollments: nextEnrollments, certificates: nextCerts, notifications: nextNotifs });
     }
 
-    get().addToast('success', 'Inscription mise à jour.');
+    get().addToast(
+      'success',
+      isCompleting && autoCertNumber
+        ? `Formation terminée et certificat ${autoCertNumber} généré automatiquement.`
+        : clearingTrainer
+          ? 'Formateur retiré de l’inscription.'
+          : 'Inscription mise à jour.'
+    );
     return true;
   },
 
@@ -1517,9 +1700,16 @@ export const useAppStore = create<AppStore>((set, get) => ({
         return false;
       }
     } else {
-      const nextEnrollments = state.enrollments.map((e) =>
-        e.id === enrollmentId ? { ...e, ...updates, updatedAt: nowIso } : e
-      );
+      const nextEnrollments = state.enrollments.map((e) => {
+        if (e.id !== enrollmentId) return e;
+        const next: Enrollment = { ...e, ...updates, updatedAt: nowIso };
+        if (updates.trainerId === '') {
+          delete next.trainerId;
+          delete next.trainerUserId;
+          delete next.trainerName;
+        }
+        return next;
+      });
       const nextState: SandboxState = { ...loadSandboxState(), enrollments: nextEnrollments };
       saveSandboxState(nextState);
       set({ enrollments: nextEnrollments });
@@ -1699,8 +1889,15 @@ export const useAppStore = create<AppStore>((set, get) => ({
       }
     } else {
       const nextCerts = state.certificates.filter((c) => c.certificateNumber !== certNumber);
-      saveSandboxState({ ...loadSandboxState(), certificates: nextCerts });
-      set({ certificates: nextCerts });
+      const nextEnrollments = state.enrollments.map((e) =>
+        e.certificateNumber === certNumber ? { ...e, certificateNumber: undefined } : e
+      );
+      saveSandboxState({
+        ...loadSandboxState(),
+        certificates: nextCerts,
+        enrollments: nextEnrollments,
+      });
+      set({ certificates: nextCerts, enrollments: nextEnrollments });
     }
     get().addToast('info', 'Certificat supprimé.');
     return true;
@@ -1930,6 +2127,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
   adminUpdateUser: async (uid, updates) => {
     const state = get();
     const nowIso = new Date().toISOString();
+    if (updates.phone !== undefined && updates.phone.trim() && !isValidPhoneNumber(updates.phone)) {
+      get().addToast('error', 'Numéro de téléphone invalide (au moins 8 chiffres).');
+      return false;
+    }
     const safeUpdates: Partial<Pick<AppUser, 'displayName' | 'email' | 'phone' | 'address'>> = {
       ...(updates.displayName !== undefined ? { displayName: updates.displayName } : {}),
       ...(updates.email !== undefined ? { email: updates.email } : {}),
@@ -2372,6 +2573,60 @@ export const useAppStore = create<AppStore>((set, get) => ({
     } catch (error) {
       get().addToast('error', formatActionError(error, 'Échec de l’initialisation Firestore.'));
     }
+  },
+
+  adminCleanupDemoData: async () => {
+    const state = get();
+    if (state.adminToken) {
+      try {
+        const res = await apiFetch<{ ok: boolean; state: SandboxState }>(
+          '/api/admin/cleanup-demo',
+          { method: 'POST' },
+          state.adminToken
+        );
+        set({
+          registeredUsers: res.state.registeredUsers,
+          children: res.state.children,
+          enrollments: res.state.enrollments,
+          sessions: res.state.sessions,
+          certificates: res.state.certificates,
+          notifications: res.state.notifications,
+          teacherApplications: res.state.teacherApplications,
+          trainers: res.state.trainers,
+        });
+      } catch (error) {
+        get().addToast('error', formatActionError(error, 'Impossible de nettoyer les données d’exemple.'));
+        return false;
+      }
+    } else if (state.isDemoMode) {
+      const seedUserIds = new Set(SEED_REGISTERED_USERS.map((u) => u.uid));
+      const seedChildIds = new Set(SEED_CHILDREN.map((c) => c.id));
+      const seedEnrollmentIds = new Set(SEED_ENROLLMENTS.map((e) => e.id));
+      const seedSessionIds = new Set(SEED_SESSIONS.map((s) => s.id));
+      const seedCertNumbers = new Set(SEED_CERTIFICATES.map((c) => c.certificateNumber));
+      const seedNotifIds = new Set(SEED_NOTIFICATIONS.map((n) => n.id));
+      const seedAppIds = new Set(SEED_TEACHER_APPLICATIONS.map((a) => a.id));
+      const seedTrainerIds = new Set(SEED_TRAINERS.map((t) => t.id));
+
+      const nextState: SandboxState = {
+        ...loadSandboxState(),
+        registeredUsers: state.registeredUsers.filter((u) => !seedUserIds.has(u.uid)),
+        children: state.children.filter((c) => !seedChildIds.has(c.id)),
+        enrollments: state.enrollments.filter((e) => !seedEnrollmentIds.has(e.id)),
+        sessions: state.sessions.filter((s) => !seedSessionIds.has(s.id)),
+        certificates: state.certificates.filter((c) => !seedCertNumbers.has(c.certificateNumber)),
+        notifications: state.notifications.filter((n) => !seedNotifIds.has(n.id)),
+        teacherApplications: state.teacherApplications.filter((a) => !seedAppIds.has(a.id)),
+        trainers: state.trainers.filter((t) => !seedTrainerIds.has(t.id)),
+      };
+      saveSandboxState(nextState);
+      set(nextState);
+    } else {
+      get().addToast('info', 'Utilisez votre connexion Admin pour nettoyer les données d’exemple.');
+      return false;
+    }
+    get().addToast('success', 'Données d’exemple supprimées. Vos vraies données et formations sont conservées.');
+    return true;
   },
 
   markNotificationRead: async (notifId) => {
